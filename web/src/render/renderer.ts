@@ -205,6 +205,7 @@ export class CityRenderer {
       if (p) this.camTarget = { x: iso(p[0] + 0.5, p[1] + 0.5)[0], y: iso(p[0] + 0.5, p[1] + 0.5)[1] - 10, zoom: this.camTarget?.zoom ?? this.cam.zoom };
     }
     if (this.camTarget) {
+      this.hover = null; // the cursor is now over something else
       const k = 1 - Math.pow(0.002, dt);
       this.cam.x += (this.camTarget.x - this.cam.x) * k;
       this.cam.y += (this.camTarget.y - this.cam.y) * k;
