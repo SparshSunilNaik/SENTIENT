@@ -90,7 +90,14 @@ pub fn interactions(w: &mut World, clock: &Clock) {
                 continue;
             }
             // Choose a partner among those present.
-            let others: Vec<CitizenId> = present.iter().copied().filter(|&o| o != a).collect();
+            let others: Vec<CitizenId> = present
+                .iter()
+                .copied()
+                .filter(|&o| o != a && crate::lifecycle::can_talk(&w.citizens[a as usize], &w.citizens[o as usize]))
+                .collect();
+            if others.is_empty() {
+                continue;
+            }
             let weights: Vec<f32> = others
                 .iter()
                 .map(|&o| {
@@ -332,6 +339,22 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
     // Influence: gossip and recommendations travel along friendly ties.
     if matches!(outcome, Outcome::Chat | Outcome::Deep) && aff_ab > 0.15 {
         influence(w, a, b, building);
+    }
+    // News and rumours travel only through conversations like this one.
+    if matches!(outcome, Outcome::Chat | Outcome::Deep | Outcome::Help) {
+        if w.rng.chance(0.25) {
+            crate::info::speculate(w, a);
+        }
+        crate::info::share(w, a, b);
+        if w.rng.chance(0.5) {
+            crate::info::share(w, b, a);
+        }
+        if aff_ab > 0.3 {
+            crate::community::invite(w, a, b);
+        }
+    }
+    if outcome == Outcome::Flirt {
+        crate::info::witnessed_flirt(w, a, b, building);
     }
     // Plans to meet again.
     if matches!(outcome, Outcome::Chat | Outcome::Deep | Outcome::Flirt) {

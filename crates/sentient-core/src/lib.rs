@@ -5,12 +5,17 @@
 //! same seed and ordered inputs always reproduce the same history.
 
 pub mod agents;
+pub mod ambitions;
 pub mod chronicle;
+pub mod community;
 pub mod control;
 pub mod daily;
+pub mod development;
 pub mod economy;
+pub mod info;
 pub mod interview;
 pub mod invariants;
+pub mod lifecycle;
 pub mod map;
 pub mod memory;
 pub mod model;

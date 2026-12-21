@@ -12,10 +12,20 @@ pub fn end_of_day(w: &mut World) {
     let ended = w.day().saturating_sub(1);
     crate::chronicle::publish_edition(w, ended);
     people_daily(w);
+    crate::lifecycle::daily(w);
     economy::daily(w);
     housing_daily(w);
+    crate::ambitions::daily(w);
     entrepreneurship(w);
     migration(w);
+    crate::community::daily(w);
+    crate::development::daily(w);
+    crate::info::daily(w);
+    if w.day().is_multiple_of(7) {
+        crate::ambitions::promotions(w);
+        crate::development::renovations(w);
+    }
+    crate::ambitions::sync_histories(w);
     record_stats(w, ended);
     milestones(w);
     w.interactions_today = 0;
@@ -24,8 +34,9 @@ pub fn end_of_day(w: &mut World) {
 
 fn daily_cost(w: &World, c: &Citizen) -> Money {
     let h = &w.households[c.household as usize];
-    let adults = h.members.iter().filter(|&&m| w.citizens[m as usize].active()).count().max(1) as Money;
-    let rent = h.home.map(|b| (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money).unwrap_or(0);
+    let adults = h.members.iter().filter(|&&m| w.citizens[m as usize].active() && w.citizens[m as usize].age >= 18).count().max(1) as Money;
+    let rent =
+        if h.owned { 0 } else { h.home.map(|b| (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money).unwrap_or(0) };
     rent / adults + 1_400
 }
 
@@ -46,6 +57,14 @@ fn people_daily(w: &mut World) {
     let n = w.citizens.len();
     for i in 0..n {
         if !w.citizens[i].active() {
+            // A season after leaving or dying, only the life record is kept.
+            let c = &mut w.citizens[i];
+            let since = c.died_day.unwrap_or(c.arrived_day);
+            if w.tick / TICKS_PER_DAY > since + crate::time::DAYS_PER_SEASON * 2 || c.died_day.is_none() {
+                c.relations.retain(|_, r| r.bond != Bond::None);
+                c.memories.retain(|m| m.salience >= 0.6);
+                c.venue_pref.clear();
+            }
             continue;
         }
         let cid = i as CitizenId;
@@ -74,6 +93,7 @@ fn people_daily(w: &mut World) {
             let name = w.citizens[i].name();
             let imp = if age.is_multiple_of(10) { 30 } else { 12 };
             w.emit(EventKind::Birthday, imp, vec![cid], None, None, None, format!("{name} turned {age}."));
+            crate::lifecycle::on_birthday(w, cid);
             if age >= RETIREMENT_AGE && !w.citizens[i].retired {
                 w.citizens[i].retired = true;
                 let left = release_job(w, cid);
@@ -86,6 +106,14 @@ fn people_daily(w: &mut World) {
                     }
                 }
             }
+        }
+        // Children and teenagers are looked after: no rent, jobs or money worries.
+        if w.citizens[i].age < crate::lifecycle::ADULT_AGE {
+            maintain_relations(w, i, now);
+            let c = &mut w.citizens[i];
+            c.stress *= 0.8;
+            c.goals.retain(|g| g.kind == GoalKind::MakeFriends);
+            continue;
         }
         // --- stress from finances
         let cost = daily_cost(w, &w.citizens[i]);
@@ -157,46 +185,7 @@ fn people_daily(w: &mut World) {
         } else if !w.citizens[i].retired {
             w.citizens[i].days_unemployed += 1;
         }
-        // --- relationship decay & pruning
-        {
-            let c = &mut w.citizens[i];
-            let forgiving = c.personality.agreeableness;
-            for r in c.relations.values_mut() {
-                if now.saturating_sub(r.last_tick) > TICKS_PER_DAY && !matches!(r.bond, Bond::Family | Bond::Partner) {
-                    r.familiarity *= 0.992;
-                    r.affinity *= if r.affinity < 0.0 { 0.985 - forgiving * 0.01 } else { 0.993 };
-                    r.romance *= 0.97;
-                }
-                if r.bond == Bond::None && r.affinity > 0.0 {
-                    r.affinity *= 0.996;
-                }
-                if r.bond == Bond::Partner {
-                    r.romance = (r.romance * 0.998).max(0.3);
-                }
-            }
-            c.relations.retain(|_, r| r.bond != Bond::None || r.familiarity > 0.01 || r.affinity.abs() > 0.05);
-            if c.relations.len() > RELATION_LIMIT {
-                let mut weakest: Vec<(f32, CitizenId)> = c
-                    .relations
-                    .iter()
-                    .filter(|(_, r)| r.bond == Bond::None)
-                    .map(|(&id, r)| (r.familiarity + r.affinity.abs(), id))
-                    .collect();
-                weakest.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
-                let excess = c.relations.len() - RELATION_LIMIT;
-                for (_, id) in weakest.into_iter().take(excess) {
-                    c.relations.remove(&id);
-                }
-            }
-            c.memories.retain(|m| m.strength(now) > 0.02);
-            let pruned: Vec<BuildingId> = c.venue_pref.iter().filter(|(_, v)| v.abs() < 0.01).map(|(k, _)| *k).collect();
-            for k in pruned {
-                c.venue_pref.remove(&k);
-            }
-            for v in c.venue_pref.values_mut() {
-                *v *= 0.99;
-            }
-        }
+        maintain_relations(w, i, now);
         // --- relationships that have gone cold end
         let cold: Vec<CitizenId> =
             w.citizens[i].relations.iter().filter(|(_, r)| r.bond == Bond::Partner && r.affinity < 0.1).map(|(&o, _)| o).collect();
@@ -233,6 +222,83 @@ fn people_daily(w: &mut World) {
     }
 }
 
+/// Relationship and memory upkeep (everyone, children included).
+fn maintain_relations(w: &mut World, i: usize, now: u64) {
+    let gone: Vec<CitizenId> = w.citizens[i].relations.keys().copied().filter(|&o| !w.citizens[o as usize].active()).collect();
+    let c = &mut w.citizens[i];
+    // Ties to people who left or died fade from active social life (family bonds stay).
+    for o in gone {
+        if let Some(r) = c.relations.get_mut(&o) {
+            if r.bond == Bond::None {
+                r.familiarity *= 0.97;
+                r.affinity *= 0.97;
+            }
+        }
+    }
+    let forgiving = c.personality.agreeableness;
+    for r in c.relations.values_mut() {
+        if now.saturating_sub(r.last_tick) > TICKS_PER_DAY && !matches!(r.bond, Bond::Family | Bond::Partner) {
+            r.familiarity *= 0.992;
+            r.affinity *= if r.affinity < 0.0 { 0.985 - forgiving * 0.01 } else { 0.993 };
+            r.romance *= 0.97;
+        }
+        if r.bond == Bond::None && r.affinity > 0.0 {
+            r.affinity *= 0.996;
+        }
+        if r.bond == Bond::Partner {
+            r.romance = (r.romance * 0.998).max(0.3);
+        }
+    }
+    c.relations.retain(|_, r| r.bond != Bond::None || r.familiarity > 0.01 || r.affinity.abs() > 0.05);
+    if c.relations.len() > RELATION_LIMIT {
+        let mut weakest: Vec<(f32, CitizenId)> =
+            c.relations.iter().filter(|(_, r)| r.bond == Bond::None).map(|(&id, r)| (r.familiarity + r.affinity.abs(), id)).collect();
+        weakest.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        let excess = c.relations.len() - RELATION_LIMIT;
+        for (_, id) in weakest.into_iter().take(excess) {
+            c.relations.remove(&id);
+        }
+    }
+    c.memories.retain(|m| m.strength(now) > 0.02);
+    let pruned: Vec<BuildingId> = c.venue_pref.iter().filter(|(_, v)| v.abs() < 0.01).map(|(k, _)| *k).collect();
+    for k in pruned {
+        c.venue_pref.remove(&k);
+    }
+    for v in c.venue_pref.values_mut() {
+        *v *= 0.99;
+    }
+}
+
+/// What a resident can count on each day: wages, or a pension or benefit.
+pub fn daily_income(w: &World, c: &Citizen) -> Money {
+    match &c.job {
+        Some(j) => j.wage * 8,
+        None if c.retired => w.config.pension,
+        None if c.age >= 18 => w.config.unemployment_benefit,
+        None => 0,
+    }
+}
+
+/// Homes this income can actually sustain (rent at most ~60% of income per adult).
+fn sustainable(w: &World, b: BuildingId, income: Money, money: Money) -> bool {
+    let rent = (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money;
+    rent * 10 <= income * 6 || rent * 60 <= money
+}
+
+/// Family they could live with (adult children, parents, siblings) who have a home.
+fn family_host(w: &World, cid: CitizenId) -> Option<CitizenId> {
+    let c = &w.citizens[cid as usize];
+    c.relations
+        .iter()
+        .filter(|(&o, r)| r.bond == Bond::Family && r.affinity > 0.0 && w.citizens[o as usize].active() && w.citizens[o as usize].age >= 18)
+        .filter(|(&o, _)| {
+            let h = &w.households[w.citizens[o as usize].household as usize];
+            h.home.is_some() && h.members.len() < crate::lifecycle::MAX_HOUSEHOLD && w.citizens[o as usize].household != c.household
+        })
+        .max_by(|a, b| a.1.affinity.partial_cmp(&b.1.affinity).unwrap_or(std::cmp::Ordering::Equal).then(b.0.cmp(a.0)))
+        .map(|(&o, _)| o)
+}
+
 pub fn refresh_goals(w: &mut World, cid: CitizenId) {
     let day = w.day();
     let cost = daily_cost(w, &w.citizens[cid as usize]);
@@ -243,14 +309,15 @@ pub fn refresh_goals(w: &mut World, cid: CitizenId) {
     let friends = c.relations.values().filter(|r| r.is_friend() && r.bond == Bond::None).count();
     let has_partner = c.partner().is_some();
     let arrears = w.households[c.household as usize].arrears > 0;
-    let income = c.job.as_ref().map(|j| j.wage * 8).unwrap_or(0);
+    let income = daily_income(w, c);
     let is_owner = c.job.as_ref().map(|j| j.manager).unwrap_or(false);
     let mut want: Vec<(GoalKind, f32)> = Vec::new();
     if c.job.is_none() && !c.retired {
         want.push((GoalKind::FindJob, 0.5 + c.stress * 0.5));
     }
+    let retrained = crate::ambitions::active(c, AmbitionKind::ChangeCareer).map(|a| a.progress >= 1.0).unwrap_or(false);
     if let Some(j) = &c.job {
-        if !j.manager && (c.job_satisfaction < 0.35 || (j.wage as f32) < median as f32 * 0.8) {
+        if !j.manager && (retrained || c.job_satisfaction < 0.35 || (j.wage as f32) < median as f32 * 0.8) {
             want.push((GoalKind::BetterJob, 0.3 + p.ambition * 0.4));
         }
     }
@@ -305,7 +372,17 @@ pub fn vacancy_count(w: &World) -> u32 {
 
 fn new_household(w: &mut World, name: String, home: Option<BuildingId>) -> HouseholdId {
     let id = w.households.len() as u32;
-    w.households.push(Household { id, name, members: vec![], home, pantry: 2, arrears: 0, days_in_arrears: 0, formed_day: w.day() });
+    w.households.push(Household {
+        id,
+        name,
+        members: vec![],
+        home,
+        pantry: 2,
+        arrears: 0,
+        days_in_arrears: 0,
+        formed_day: w.day(),
+        owned: false,
+    });
     if let Some(h) = home {
         w.buildings[h as usize].households.push(id);
     }
@@ -333,16 +410,25 @@ fn join_household(w: &mut World, cid: CitizenId, hid: HouseholdId) {
 /// A citizen leaves their household (breakup, roommate leaving). Finds a new home or leaves town.
 pub fn move_out(w: &mut World, cid: CitizenId, reason: &str) {
     let money = w.citizens[cid as usize].money;
+    let income = daily_income(w, &w.citizens[cid as usize]);
     let vac = vacancies(w);
-    let rent_mult = w.config.rent_multiplier;
-    let affordable = vac
-        .iter()
-        .copied()
-        .filter(|&b| (w.buildings[b as usize].rent as f32 * rent_mult) as Money * 10 < money.max(1) * 2 + 40_000)
-        .min_by_key(|&b| (w.buildings[b as usize].rent, b));
+    let affordable = vac.iter().copied().filter(|&b| sustainable(w, b, income, money)).min_by_key(|&b| (w.buildings[b as usize].rent, b));
     let name = w.citizens[cid as usize].name();
     let old_home = w.households[w.citizens[cid as usize].household as usize].home;
+    // Elders and anyone who can't sustain a home of their own move in with family first.
+    let family = if affordable.is_none() || w.citizens[cid as usize].retired { family_host(w, cid) } else { None };
     leave_household(w, cid);
+    if let Some(host) = family {
+        let hid = w.citizens[host as usize].household;
+        join_household(w, cid, hid);
+        let hn = w.citizens[host as usize].name();
+        let home = w.households[hid as usize].home;
+        w.emit(EventKind::MovedIn, 42, vec![cid, host], home, None, None, format!("{name} moved in with family, {hn}, {reason}."));
+        if let Some(h) = home {
+            relocate_body(w, cid, h);
+        }
+        return;
+    }
     if let Some(home) = affordable {
         let last = w.citizens[cid as usize].last_name.clone();
         let hid = new_household(w, format!("The {last}s"), Some(home));
@@ -395,6 +481,15 @@ pub fn depart(w: &mut World, cid: CitizenId, reason: &str) {
     if !w.citizens[cid as usize].active() {
         return;
     }
+    // Children leave with the last adult of their household.
+    let hid = w.citizens[cid as usize].household;
+    let others: Vec<CitizenId> =
+        w.households[hid as usize].members.iter().copied().filter(|&m| m != cid && w.citizens[m as usize].active()).collect();
+    if w.citizens[cid as usize].age >= 18 && !others.is_empty() && others.iter().all(|&m| w.citizens[m as usize].age < 18) {
+        for m in others {
+            depart(w, m, "with their family");
+        }
+    }
     // Anything they owned passes to outside management.
     for b in w.businesses.iter_mut() {
         if b.owner == Some(cid) {
@@ -426,6 +521,8 @@ pub fn depart(w: &mut World, cid: CitizenId, reason: &str) {
     let c = &mut w.citizens[cid as usize];
     c.status = LifeStatus::Departed;
     c.inside = None;
+    c.beliefs.clear();
+    c.decisions.clear();
     c.commitments.clear();
     c.goals.clear();
     c.activity = Activity {
@@ -477,9 +574,11 @@ fn housing_daily(w: &mut World) {
             w.households[hi].arrears = 0;
             w.households[hi].days_in_arrears = 0;
             let total: Money = members.iter().map(|&m| w.citizens[m as usize].money).sum();
+            let income: Money = members.iter().map(|&m| daily_income(w, &w.citizens[m as usize])).sum();
             let cheapest = vacancies(w).into_iter().filter(|&b| b != home).min_by_key(|&b| (w.buildings[b as usize].rent, b));
+            let _ = rent_mult;
             match cheapest {
-                Some(b) if (w.buildings[b as usize].rent as f32 * rent_mult) as Money * 7 <= total + 30_000 => {
+                Some(b) if sustainable(w, b, income, total) => {
                     w.households[hi].home = Some(b);
                     w.buildings[b as usize].households.push(hi as u32);
                     let s2 = w.buildings[b as usize].name.clone();
@@ -603,7 +702,12 @@ fn housing_daily(w: &mut World) {
 }
 
 fn entrepreneurship(w: &mut World) {
-    let candidates: Vec<CitizenId> = w.citizens.iter().filter(|c| c.active() && c.has_goal(GoalKind::OpenBusiness)).map(|c| c.id).collect();
+    let candidates: Vec<CitizenId> = w
+        .citizens
+        .iter()
+        .filter(|c| c.active() && (c.has_goal(GoalKind::OpenBusiness) || crate::ambitions::has(c, AmbitionKind::OpenBusiness)))
+        .map(|c| c.id)
+        .collect();
     for cid in candidates {
         let risk = w.citizens[cid as usize].personality.risk;
         if w.day() >= 5 && w.rng.chance(0.05 * risk) {
@@ -694,6 +798,11 @@ pub fn spawn_household(w: &mut World, size: u32, home: Option<BuildingId>, reaso
 pub fn hourly(w: &mut World, clock: &Clock) {
     weather(w, clock);
     gatherings(w, clock);
+    crate::community::hourly(w, clock);
+    crate::community::neighbours(w, clock);
+    if clock.hour == 8 {
+        crate::info::read_newspaper(w);
+    }
 }
 
 fn weather(w: &mut World, clock: &Clock) {
@@ -846,7 +955,8 @@ pub fn compute_stats(w: &World, day: u64) -> DayStats {
         day,
         population: active.len() as u32,
         employed,
-        unemployed: active.len() as u32 - employed - retired,
+        unemployed: active.iter().filter(|c| c.age >= 18 && !c.retired && c.job.is_none()).count() as u32,
+        children: active.iter().filter(|c| c.age < 18).count() as u32,
         retired,
         households: w.households.iter().filter(|h| h.members.iter().any(|&m| w.citizens[m as usize].active())).count() as u32,
         businesses_open: open.len() as u32,

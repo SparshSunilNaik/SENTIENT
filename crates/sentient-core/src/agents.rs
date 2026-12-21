@@ -153,7 +153,7 @@ fn perform_tick(w: &mut World, cid: CitizenId, clock: &Clock) {
                 w.businesses[bid as usize].hours_worked_today += 1.0 / 60.0;
             }
         }
-        ActionKind::Leisure | ActionKind::Socialize | ActionKind::Meetup => {
+        ActionKind::Leisure | ActionKind::Socialize | ActionKind::Meetup | ActionKind::Play | ActionKind::Club => {
             // Wander inside parks so they feel alive.
             if let Some(b) = w.citizens[i].inside {
                 if w.buildings[b as usize].kind == BuildingKind::Park && w.rng.chance(0.08) {
@@ -271,6 +271,15 @@ fn arrive(w: &mut World, cid: CitizenId, clock: &Clock) {
                 }
             }
         }
+        ActionKind::MakeAmends => {
+            if let Some(t) = act.partner {
+                if w.citizens[t as usize].inside.is_some() && w.citizens[t as usize].inside == act.target {
+                    crate::ambitions::attempt_reconcile(w, cid, t, act.target);
+                } else {
+                    duration = 5;
+                }
+            }
+        }
         ActionKind::Meetup => {
             if let Some(cm) = act.commitment {
                 if let Some(c) = w.citizens[i].commitments.iter_mut().find(|c| c.id == cm) {
@@ -313,6 +322,24 @@ fn complete(w: &mut World, cid: CitizenId, _clock: &Clock) {
     let i = cid as usize;
     let act = w.citizens[i].activity.clone();
     match act.kind {
+        ActionKind::School => {
+            w.citizens[i].education.school_days += 1;
+        }
+        ActionKind::Study => {
+            if crate::ambitions::study_session(w, cid) {
+                let name = w.citizens[i].name();
+                let v = w.citizens[i].vocation.label().to_lowercase();
+                w.emit(
+                    EventKind::Milestone,
+                    30,
+                    vec![cid],
+                    act.target,
+                    None,
+                    None,
+                    format!("{name} finished retraining for work in a {v}."),
+                );
+            }
+        }
         ActionKind::SeekJob => {
             w.citizens[i].last_job_search = w.tick;
             apply_for_jobs(w, cid);
@@ -340,10 +367,17 @@ fn complete(w: &mut World, cid: CitizenId, _clock: &Clock) {
             }
         }
         ActionKind::Work => {
+            let mut grew = false;
             if let Some(j) = w.citizens[i].job.as_mut() {
                 if j.minutes_today >= 4 * 60 {
                     j.shifts_worked += 1;
+                    grew = true;
                 }
+            }
+            if grew {
+                // Experience builds skill slowly.
+                let c = &mut w.citizens[i];
+                c.skill = (c.skill + 0.002).min(1.0);
             }
         }
         _ => {}
@@ -437,6 +471,12 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
     }
     cap = cap.min(commit_cap);
     let whim = |seed: u64| -> f32 { crate::rng::noise01(w.seed ^ now, cid as u64, seed) * 0.12 * (0.4 + p.openness * 0.6) };
+    let v = &c.values;
+    let age = c.age;
+    let minor = age < crate::lifecycle::ADULT_AGE;
+    let saving = crate::ambitions::has(c, AmbitionKind::BuildSavings)
+        || crate::ambitions::has(c, AmbitionKind::BuyHome)
+        || crate::ambitions::has(c, AmbitionKind::RecoverFromHardship);
     let price_pain = |price: Money| -> f32 {
         let affordability = (price as f32 / (money.max(1) as f32 / 10.0)).min(2.0);
         price as f32 / 1000.0 * (0.12 + c.stress * 0.5) + affordability * 0.25 + save_goal * 0.3
@@ -455,6 +495,11 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         }
         if tired > 0.85 {
             k.f("Exhaustion", 1.0);
+        }
+        if age < 13 && hour >= 19.5 {
+            k.f("Bedtime", 1.0);
+        } else if minor && hour >= 21.5 {
+            k.f("Bedtime", 0.4);
         }
         k.f("Goal: recover", rest_goal * 0.25);
         k.f("Whim", whim(1));
@@ -477,7 +522,7 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
     // --- Eat at home
     if let Some(h) = home {
         let pantry = w.households[c.household as usize].pantry;
-        if pantry > 0 {
+        if pantry > 0 || minor {
             let mut k = Cand::new(ActionKind::EatHome, Some(h));
             k.f("Hunger", hunger.powf(1.2) * 1.5);
             if mealtime {
@@ -527,6 +572,14 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
                 k.f("Quality", (b.quality - 0.5) * 0.3);
                 k.f("Friends there", (fr as f32).min(3.0) * 0.15);
                 k.f("Rival there", -(rv as f32) * 0.4);
+                if saving {
+                    k.f("Saving for a goal", -0.3);
+                }
+                k.f("Values status", (b.quality - 0.5) * v.status * 0.4);
+                if pref == 0.0 && memories == 0.0 {
+                    k.f("Something new", v.adventure * 0.2);
+                }
+                k.f("Heard it's struggling", -crate::info::believes_struggling(c, b.id) * 0.25);
                 k.f("Price", -price_pain(b.price));
                 k.f("Distance", -d * 0.012);
                 k.f("Whim", whim(10 + b.id as u64));
@@ -563,6 +616,14 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
             k.f("Friends there", (fr as f32).min(4.0) * 0.2);
             k.f("Rival there", -(rv as f32) * 0.45);
             k.f("Favourite place", pref * 0.35);
+            if kind == BizKind::Park {
+                k.f("Community spirit", v.community * 0.2);
+            } else if saving {
+                k.f("Saving for a goal", -0.25);
+            }
+            if pref == 0.0 && memories == 0.0 {
+                k.f("Something new", v.adventure * 0.15);
+            }
             k.f("Memories of place", memories * 0.5);
             k.f("Goal: people", friends_goal * 0.25);
             if (17.0..21.5).contains(&hour) || (clock.is_weekend() && (11.0..21.0).contains(&hour)) {
@@ -637,6 +698,10 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         {
             let mut k = Cand::new(ActionKind::Work, Some(b.building));
             k.f("Duty", 1.3 + p.conscientiousness * 0.9);
+            k.f("Values money", v.wealth * 0.3);
+            if crate::ambitions::has(c, AmbitionKind::Promotion) {
+                k.f("Ambition: promotion", 0.3);
+            }
             k.f("Money worries", c.stress * 0.4);
             k.f("Job satisfaction", (c.job_satisfaction - 0.5) * 0.6);
             if m > j.shift_start + 15 {
@@ -676,6 +741,9 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
             k.partner = Some(f);
             k.f("Loneliness", lonely * (0.5 + p.extraversion * 0.4));
             k.f("Affinity", r.affinity * 0.5);
+            if r.bond == Bond::Family {
+                k.f("Family ties", v.family * 0.35);
+            }
             k.f("Memories together", crate::memory::person_valence(c, f, now) * 0.3);
             k.f("Distance", -(dist(w, c, fh) as f32) * 0.012);
             k.f("Whim", whim(50 + f as u64));
@@ -694,6 +762,14 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         k.f("Boredom", bored * 0.25 * (1.0 - p.extraversion));
         k.f("Fatigue", tired * 0.2);
         k.f("Homebody", (1.0 - p.extraversion) * 0.15);
+        let family_home = w
+            .occupancy
+            .get(h as usize)
+            .map(|o| o.iter().any(|&m| m != cid && w.citizens[m as usize].household == c.household))
+            .unwrap_or(false);
+        if family_home {
+            k.f("Family at home", v.family * 0.2);
+        }
         if night {
             k.f("Night time", 0.1);
         }
@@ -713,6 +789,12 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
             k.f("Goal: work", 0.4 + job_goal * 0.9);
             k.f("Money worries", c.stress * 0.6);
             k.f("Ambition", p.ambition * 0.3);
+            if c.job.is_none() {
+                k.f("Values security", v.security * 0.3);
+            }
+            if crate::ambitions::has(c, AmbitionKind::RecoverFromHardship) {
+                k.f("Getting back on their feet", 0.4);
+            }
             k.f("Time unemployed", (c.days_unemployed as f32 * 0.03).min(0.4));
             if now.saturating_sub(c.last_job_search) < TICKS_PER_DAY {
                 k.f("Applied recently", -1.2);
@@ -752,6 +834,93 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         }
     }
 
+    // --- School (children and teenagers, weekdays)
+    if (crate::lifecycle::SCHOOL_AGE..crate::lifecycle::ADULT_AGE).contains(&age) && !clock.is_weekend() && (7.5..14.5).contains(&hour) {
+        if let Some(sb) = crate::lifecycle::has_school(w).map(|b| w.businesses[b as usize].building).filter(|&b| !unreachable(b)) {
+            let mut k = Cand::new(ActionKind::School, Some(sb));
+            k.f("School day", 1.6 + p.conscientiousness * 0.5);
+            k.f("Fatigue", -tired * 0.4);
+            k.duration = (15 * 60u32).saturating_sub(clock.minute_of_day).max(30);
+            out.push(k);
+        } else {
+            constraints.push("No school in town yet".into());
+        }
+    }
+    // --- Play (young children: at home, or in the park by day)
+    if age < 13 {
+        let park = if age >= 6 && light > 0.6 && weather_pen < 0.4 {
+            w.businesses
+                .iter()
+                .filter(|b| b.kind == BizKind::Park && !unreachable(b.building))
+                .min_by_key(|b| dist(w, c, b.building))
+                .map(|b| b.building)
+        } else {
+            None
+        };
+        let mut k = Cand::new(ActionKind::Play, park.or(home));
+        k.f("Wants to play", 0.45 + bored * 0.7);
+        if let Some(pk) = park {
+            k.f("Distance", -(dist(w, c, pk) as f32) * 0.015);
+        }
+        k.f("Whim", whim(80));
+        k.duration = 60;
+        out.push(k);
+    }
+    // --- Club meetings
+    if let Some((club, venue, start)) = crate::community::due_meeting(w, c, clock) {
+        if !unreachable(venue) {
+            let members = &w.clubs[club as usize].members;
+            let friends = members.iter().filter(|m| c.relations.get(m).map(|r| r.is_friend()).unwrap_or(false)).count();
+            let mut k = Cand::new(ActionKind::Club, Some(venue));
+            k.f("Club night", 0.9 + v.community * 0.6 + p.sociability * 0.2);
+            k.f("Friends in the club", (friends as f32 * 0.1).min(0.4));
+            k.f("Fatigue", -tired * 0.4);
+            k.duration = (start + 90).saturating_sub(clock.minute_of_day).max(30);
+            out.push(k);
+        }
+    }
+    // --- Study towards a career change (evenings)
+    if let Some(a) = crate::ambitions::active(c, AmbitionKind::ChangeCareer) {
+        if a.progress < 1.0 && (17.5..21.0).contains(&hour) {
+            let place = w
+                .businesses
+                .iter()
+                .filter(|b| b.kind == BizKind::Bookstore && venue_open(w, b, clock, 60) && !unreachable(b.building))
+                .min_by_key(|b| dist(w, c, b.building))
+                .map(|b| b.building)
+                .or(home);
+            let mut k = Cand::new(ActionKind::Study, place);
+            k.f("Ambition: new career", 0.55 + v.adventure * 0.3);
+            k.f("Fatigue", -tired * 0.5);
+            k.f("Boredom", -bored * 0.2);
+            k.duration = 90;
+            out.push(k);
+        }
+    }
+    // --- Make amends with someone they fell out with
+    if let Some(a) = crate::ambitions::active(c, AmbitionKind::Reconcile) {
+        if let Some(t) = a.target_person {
+            let tc = &w.citizens[t as usize];
+            let th = home_of(w, t);
+            if let Some(th) = th.filter(|&h| tc.active() && tc.inside == Some(h)) {
+                if tc.activity.kind == ActionKind::Sleep || !(10.0..20.5).contains(&hour) {
+                    // not a good moment
+                } else {
+                    if !unreachable(th) {
+                        let mut k = Cand::new(ActionKind::MakeAmends, Some(th));
+                        k.partner = Some(t);
+                        k.f("Wants to make peace", 0.5 + p.agreeableness * 0.6);
+                        k.f("Loneliness", lonely * 0.2);
+                        k.f("Distance", -(dist(w, c, th) as f32) * 0.012);
+                        k.duration = 30;
+                        out.push(k);
+                    }
+                }
+            }
+        }
+    }
+    out.retain(|k| crate::lifecycle::allowed_for_age(age, k.action));
+
     for k in out.iter_mut() {
         if !matches!(k.action, ActionKind::Work | ActionKind::Sleep | ActionKind::Meetup) {
             k.duration = k.duration.min(cap).max(10);
@@ -763,6 +932,36 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         constraints.push("Nearly broke".into());
     }
     (out, constraints)
+}
+
+/// A plain-language account of a decision, built only from the scored factors.
+fn explain(w: &World, cands: &[Cand]) -> String {
+    let place = |t: Option<BuildingId>| t.map(|b| format!(" at {}", w.buildings[b as usize].name)).unwrap_or_default();
+    let Some(top) = cands.first() else { return String::new() };
+    let mut pos: Vec<&(&str, f32)> = top.factors.iter().filter(|f| f.1 > 0.05 && f.0 != "Whim").collect();
+    pos.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    let reasons: Vec<String> = pos.iter().take(2).map(|f| f.0.to_lowercase()).collect();
+    let mut s = format!("{}{}", top.action.label(), place(top.target));
+    if !reasons.is_empty() {
+        s.push_str(&format!(", mostly because of {}", reasons.join(" and ")));
+    }
+    let worst = top.factors.iter().filter(|f| f.1 < -0.1).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    if let Some(wf) = worst {
+        s.push_str(&format!(", despite {}", wf.0.to_lowercase()));
+    }
+    s.push('.');
+    if let Some(second) = cands.get(1) {
+        let gap = top.score() - second.score();
+        let why = second.factors.iter().filter(|f| f.1 < -0.05).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        s.push_str(&format!(
+            " {}{} was the runner-up ({:.2} behind{}).",
+            second.action.label(),
+            place(second.target),
+            gap,
+            why.map(|f| format!(", held back by {}", f.0.to_lowercase())).unwrap_or_default()
+        ));
+    }
+    s
 }
 
 pub fn decide(w: &mut World, cid: CitizenId, clock: &Clock) {
@@ -803,17 +1002,20 @@ fn decide_inner(w: &mut World, cid: CitizenId, clock: &Clock) {
                 .then(a.target.cmp(&b.target))
         });
         let chosen = &cands[0];
+        let summary = explain(w, &cands);
         let record = DecisionRecord {
+            summary,
             tick: now,
             chosen: chosen.action,
             target: chosen.target,
             candidates: cands
                 .iter()
-                .take(5)
+                .take(4)
                 .map(|k| {
-                    let mut fs: Vec<Factor> = k.factors.iter().map(|(n, v)| Factor { name: (*n).to_string(), value: *v }).collect();
+                    let mut fs: Vec<Factor> =
+                        k.factors.iter().map(|(n, v)| Factor { name: (*n).to_string(), value: (*v * 100.0).round() / 100.0 }).collect();
                     fs.sort_by(|a, b| b.value.abs().partial_cmp(&a.value.abs()).unwrap_or(std::cmp::Ordering::Equal));
-                    fs.truncate(6);
+                    fs.truncate(5);
                     Candidate { action: k.action, target: k.target, partner: k.partner, score: k.score(), factors: fs }
                 })
                 .collect(),

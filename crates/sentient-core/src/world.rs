@@ -8,11 +8,11 @@ use crate::time::{Clock, TICKS_PER_DAY, TICKS_PER_HOUR};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 pub const RECENT_EVENT_LIMIT: usize = 3000;
 pub const MEMORY_LIMIT: usize = 36;
 pub const RELATION_LIMIT: usize = 80;
-pub const DECISION_LOG_LIMIT: usize = 8;
+pub const DECISION_LOG_LIMIT: usize = 6;
 pub const TIMELINE_LIMIT: usize = 160;
 pub const STATS_LIMIT: usize = 730;
 pub const EDITION_LIMIT: usize = 120;
@@ -110,6 +110,8 @@ pub struct DayStats {
     pub vacancies: u32,
     pub arrears_households: u32,
     pub interactions: u32,
+    #[serde(default)]
+    pub children: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -141,6 +143,19 @@ pub struct World {
     pub milestones: BTreeSet<String>,
     pub interactions_today: u32,
     pub gatherings_today: BTreeSet<BuildingId>,
+    // ---- added in schema 2
+    #[serde(default)]
+    pub clubs: Vec<Club>,
+    #[serde(default)]
+    pub constructions: Vec<Construction>,
+    #[serde(default)]
+    pub spread_log: VecDeque<crate::info::Spread>,
+    #[serde(default)]
+    pub rumours: VecDeque<crate::info::Rumour>,
+    #[serde(default)]
+    pub housing_pressure_days: u32,
+    #[serde(default)]
+    pub labour_surplus_days: u32,
     /// Events produced since the persistence layer last drained them.
     #[serde(skip)]
     pub outbox: Vec<Event>,
@@ -197,7 +212,8 @@ impl World {
         while self.recent_events.len() > RECENT_EVENT_LIMIT {
             self.recent_events.pop_front();
         }
-        self.outbox.push(ev);
+        self.outbox.push(ev.clone());
+        crate::info::on_event(self, &ev);
         id
     }
 
@@ -290,7 +306,19 @@ impl World {
         if w.schema > SCHEMA_VERSION {
             return Err(format!("snapshot schema {} is newer than supported {}", w.schema, SCHEMA_VERSION));
         }
+        if w.schema < 2 {
+            migrate_v2(&mut w);
+        }
         w.schema = SCHEMA_VERSION;
+        // Bring bounded logs within the current limits (limits may shrink between versions).
+        for c in w.citizens.iter_mut() {
+            while c.decisions.len() > DECISION_LOG_LIMIT {
+                c.decisions.pop_front();
+            }
+            while c.timeline.len() > TIMELINE_LIMIT {
+                c.timeline.pop_front();
+            }
+        }
         w.rebuild_occupancy();
         Ok(w)
     }
@@ -302,5 +330,39 @@ impl World {
     /// Drain newly produced events (for persistence).
     pub fn drain_outbox(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.outbox)
+    }
+}
+
+/// Upgrade a schema-1 world: derive the new per-resident traits deterministically from the
+/// world seed and resident id, and seed job/home histories from the present.
+fn migrate_v2(w: &mut World) {
+    let day = w.tick / TICKS_PER_DAY;
+    for i in 0..w.citizens.len() {
+        let mut rng = Rng::derive(w.seed ^ 0x5EED_0002, i as u64);
+        let home = w.households.get(w.citizens[i].household as usize).and_then(|h| h.home);
+        let home_name = home.map(|h| w.buildings[h as usize].name.clone());
+        let job = w.citizens[i].job.as_ref().map(|j| (j.business, j.title.clone(), j.hired_day));
+        let job_name = job.as_ref().map(|j| w.businesses[j.0 as usize].name.clone());
+        let c = &mut w.citizens[i];
+        if c.values.is_unset() {
+            c.values = crate::worldgen::random_values(&mut rng, &c.personality);
+        }
+        if c.interests.is_empty() {
+            c.interests = crate::worldgen::random_interests(&mut rng);
+        }
+        if c.education.level == 0 {
+            c.education.level = 2;
+        }
+        if c.job_history.is_empty() {
+            if let (Some((b, t, from)), Some(n)) = (job, job_name) {
+                c.job_history.push(JobSpan { business: b, name: n, title: t, from_day: from, to_day: None, ended: String::new() });
+            }
+        }
+        if c.home_history.is_empty() {
+            if let (Some(h), Some(n)) = (home, home_name) {
+                c.home_history.push(HomeSpan { building: h, name: n, from_day: c.arrived_day.min(day), to_day: None });
+            }
+        }
+        c.peak_money = c.peak_money.max(c.money);
     }
 }

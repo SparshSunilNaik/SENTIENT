@@ -115,6 +115,8 @@ pub fn assign_job(w: &mut World, cid: CitizenId, bid: BusinessId, manager: bool)
         worked_today: false,
         minutes_today: 0,
         manager,
+        level: 0,
+        last_promotion_day: day,
     });
     c.days_unemployed = 0;
     c.goals.retain(|g| g.kind != GoalKind::FindJob);
@@ -335,12 +337,36 @@ pub fn daily(w: &mut World) {
         }
     }
 
+    // --- benefits & pensions (paid before rent is due)
+    let ids: Vec<CitizenId> = w.citizens.iter().filter(|c| c.active()).map(|c| c.id).collect();
+    for cid in ids {
+        let c = &w.citizens[cid as usize];
+        if c.retired {
+            let p = w.config.pension;
+            transfer(w, Account::Treasury, Account::Citizen(cid), p);
+        } else if c.job.is_none() {
+            let p = w.config.unemployment_benefit;
+            transfer(w, Account::Treasury, Account::Citizen(cid), p);
+        }
+    }
     // --- rent
     let rent_mult = w.config.rent_multiplier;
     for hi in 0..w.households.len() {
         let Some(home) = w.households[hi].home else { continue };
-        let members: Vec<CitizenId> = w.households[hi].members.iter().copied().filter(|&c| w.citizens[c as usize].active()).collect();
+        let members: Vec<CitizenId> = w.households[hi]
+            .members
+            .iter()
+            .copied()
+            .filter(|&c| w.citizens[c as usize].active() && w.citizens[c as usize].age >= 18)
+            .collect();
         if members.is_empty() {
+            continue;
+        }
+        if w.households[hi].owned {
+            // Owners pay only upkeep to tradespeople from outside town.
+            let upkeep = (w.buildings[home as usize].rent as f32 * rent_mult * 0.12) as Money;
+            let payer = members.iter().copied().max_by_key(|&c| (w.citizens[c as usize].money, c)).unwrap();
+            transfer(w, Account::Citizen(payer), Account::External, upkeep);
             continue;
         }
         let rent = (w.buildings[home as usize].rent as f32 * rent_mult) as Money;
@@ -371,18 +397,6 @@ pub fn daily(w: &mut World) {
         }
     }
 
-    // --- benefits & pensions
-    let ids: Vec<CitizenId> = w.citizens.iter().filter(|c| c.active()).map(|c| c.id).collect();
-    for cid in ids {
-        let c = &w.citizens[cid as usize];
-        if c.retired {
-            let p = w.config.pension;
-            transfer(w, Account::Treasury, Account::Citizen(cid), p);
-        } else if c.job.is_none() {
-            let p = w.config.unemployment_benefit;
-            transfer(w, Account::Treasury, Account::Citizen(cid), p);
-        }
-    }
     // Park upkeep and town services are purchased from outside.
     let parks = w.businesses.iter().filter(|b| b.kind == BizKind::Park).count() as Money;
     let upkeep = ((parks * 4_000) as f32 * w.config.public_spending) as Money;
@@ -396,6 +410,7 @@ pub fn daily(w: &mut World) {
     }
 
     // --- business review
+    let labour_slack = unemployment_rate(w);
     for bi in 0..w.businesses.len() {
         if w.businesses[bi].status != BizStatus::Open || w.businesses[bi].kind.is_public() {
             continue;
@@ -425,7 +440,7 @@ pub fn daily(w: &mut World) {
         b.quality = (b.quality * 0.95 + 0.05 * (0.3 + 0.6 * staffing.min(1.2))).clamp(0.05, 1.0);
         let in_distress = b.cash < daily_payroll || (b.history.len() >= 5 && profit7 < -daily_payroll * 2);
         if b.kind.exports() {
-            let cap = ((b.kind.base_staff() as f32) * (w.config.external_demand * w.climate).clamp(0.3, 1.6)).round().max(1.0) as u32;
+            let cap = export_cap(b.kind, w.config.external_demand, w.climate, labour_slack);
             if b.target_staff > cap + 1 {
                 b.target_staff -= 1;
             }
@@ -438,11 +453,8 @@ pub fn daily(w: &mut World) {
         // Growth: profitable and busy → hire.
         let units_per_staff = ledger.units as f32 / b.employees.len().max(1) as f32;
         let busy = b.kind.exports() || units_per_staff > 25.0;
-        let cap = if b.kind.exports() {
-            ((b.kind.base_staff() as f32) * (w.config.external_demand * w.climate).clamp(0.3, 1.6)).round().max(1.0) as u32
-        } else {
-            b.kind.base_staff() * 2
-        };
+        let cap =
+            if b.kind.exports() { export_cap(b.kind, w.config.external_demand, w.climate, labour_slack) } else { b.kind.base_staff() * 2 };
         if !in_distress && profit7 > daily_payroll && busy && b.target_staff < cap && b.history.len() >= 7 && b.cash > daily_payroll * 10 {
             b.target_staff += 1;
         }
@@ -503,6 +515,29 @@ pub fn daily(w: &mut World) {
             b.today = DayLedger::default();
         }
     }
+}
+
+/// Share of working-age adults (not retired) without a job.
+pub fn unemployment_rate(w: &World) -> f32 {
+    let mut adults = 0u32;
+    let mut idle = 0u32;
+    for c in w.citizens.iter().filter(|c| c.active() && c.age >= 18 && !c.retired) {
+        adults += 1;
+        if c.job.is_none() {
+            idle += 1;
+        }
+    }
+    if adults == 0 {
+        0.0
+    } else {
+        idle as f32 / adults as f32
+    }
+}
+
+/// Export firms can take on more outside contracts when local workers are plentiful.
+fn export_cap(kind: BizKind, demand: f32, climate: f32, slack: f32) -> u32 {
+    let labour = (1.0 + (slack - 0.06).max(0.0) * 3.0).min(2.0);
+    ((kind.base_staff() as f32) * (demand * climate).clamp(0.3, 1.6) * labour).round().max(1.0) as u32
 }
 
 fn employee_value(w: &World, bid: BusinessId, cid: CitizenId) -> f32 {
@@ -657,7 +692,7 @@ pub fn hiring_round(w: &mut World) {
                 .copied()
                 .filter(|&c| {
                     let c = &w.citizens[c as usize];
-                    c.active() && !c.retired && c.job.as_ref().map(|j| j.business != bid).unwrap_or(true)
+                    c.active() && !c.retired && c.age >= 18 && c.job.as_ref().map(|j| j.business != bid).unwrap_or(true)
                 })
                 .collect();
             if apps.is_empty() {
@@ -728,17 +763,20 @@ pub fn apply_for_jobs(w: &mut World, cid: CitizenId) -> usize {
     let c = &w.citizens[cid as usize];
     let cur_wage = c.job.as_ref().map(|j| j.wage).unwrap_or(0);
     let cur_biz = c.job.as_ref().map(|j| j.business);
+    // Someone who has retrained wants work in their new field even without a raise.
+    let new_field = crate::ambitions::active(c, AmbitionKind::ChangeCareer).filter(|a| a.progress >= 1.0).and_then(|a| a.target_vocation);
     let mut scored: Vec<(f32, BusinessId)> = Vec::new();
     for bid in openings(w) {
         if Some(bid) == cur_biz {
             continue;
         }
         let b = &w.businesses[bid as usize];
-        if cur_wage > 0 && b.wage <= cur_wage * 21 / 20 {
+        let career_move = new_field == Some(b.kind);
+        if cur_wage > 0 && b.wage <= cur_wage * 21 / 20 && !(career_move && b.wage * 10 >= cur_wage * 8) {
             continue; // not worth switching
         }
         let building = &w.buildings[b.building as usize];
-        let mut s = b.wage as f32 / 2_000.0 + if c.vocation == b.kind { 0.4 } else { 0.0 };
+        let mut s = b.wage as f32 / 2_000.0 + if c.vocation == b.kind { 0.4 } else { 0.0 } + if career_move { 1.0 } else { 0.0 };
         // Memories about the place and the people there.
         for m in &c.memories {
             if m.location == Some(b.building) {

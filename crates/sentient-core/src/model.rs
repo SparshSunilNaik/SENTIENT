@@ -29,6 +29,9 @@ pub enum BuildingKind {
     TownHall,
     Park,
     Vacant,
+    School,
+    /// A building site; becomes its target kind when finished.
+    Construction,
 }
 
 impl BuildingKind {
@@ -36,7 +39,8 @@ impl BuildingKind {
         matches!(self, BuildingKind::House | BuildingKind::Apartment)
     }
     pub fn is_commercial_lot(self) -> bool {
-        !self.is_residential() && !matches!(self, BuildingKind::Park | BuildingKind::TownHall)
+        !self.is_residential()
+            && !matches!(self, BuildingKind::Park | BuildingKind::TownHall | BuildingKind::School | BuildingKind::Construction)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -53,6 +57,8 @@ impl BuildingKind {
             BuildingKind::TownHall => "Town Hall",
             BuildingKind::Park => "Park",
             BuildingKind::Vacant => "Vacant shopfront",
+            BuildingKind::School => "School",
+            BuildingKind::Construction => "Building site",
         }
     }
 }
@@ -97,6 +103,7 @@ pub enum BizKind {
     Workshop,
     TownHall,
     Park,
+    School,
 }
 
 impl BizKind {
@@ -112,10 +119,11 @@ impl BizKind {
             BizKind::Workshop => BuildingKind::Workshop,
             BizKind::TownHall => BuildingKind::TownHall,
             BizKind::Park => BuildingKind::Park,
+            BizKind::School => BuildingKind::School,
         }
     }
     pub fn is_public(self) -> bool {
-        matches!(self, BizKind::TownHall | BizKind::Park)
+        matches!(self, BizKind::TownHall | BizKind::Park | BizKind::School)
     }
     /// Sells meals that are eaten on the premises.
     pub fn sells_meals(self) -> bool {
@@ -140,6 +148,7 @@ impl BizKind {
             return match self {
                 BizKind::TownHall => "Town Clerk",
                 BizKind::Park => "Head Gardener",
+                BizKind::School => "Head Teacher",
                 _ => "Owner",
             };
         }
@@ -154,6 +163,7 @@ impl BizKind {
             BizKind::Workshop => "Craftsperson",
             BizKind::TownHall => "Civil Servant",
             BizKind::Park => "Gardener",
+            BizKind::School => "Teacher",
         }
     }
     /// Opening hours [open, close) in minutes of day.
@@ -169,6 +179,7 @@ impl BizKind {
             BizKind::Workshop => (8 * 60, 16 * 60),
             BizKind::TownHall => (9 * 60, 17 * 60),
             BizKind::Park => (0, 24 * 60),
+            BizKind::School => (8 * 60, 15 * 60 + 30),
         }
     }
     /// Units per day bought by visitors from outside town at full quality and demand.
@@ -184,7 +195,7 @@ impl BizKind {
         }
     }
     pub fn open_weekends(self) -> bool {
-        !matches!(self, BizKind::Office | BizKind::TownHall | BizKind::Workshop)
+        !matches!(self, BizKind::Office | BizKind::TownHall | BizKind::Workshop | BizKind::School)
     }
     pub fn base_staff(self) -> u32 {
         match self {
@@ -198,6 +209,7 @@ impl BizKind {
             BizKind::Workshop => 5,
             BizKind::TownHall => 3,
             BizKind::Park => 1,
+            BizKind::School => 2,
         }
     }
     /// Base hourly wage in cents.
@@ -213,6 +225,7 @@ impl BizKind {
             BizKind::Workshop => 2000,
             BizKind::TownHall => 1900,
             BizKind::Park => 1600,
+            BizKind::School => 2100,
         }
     }
     /// Retail price per unit/meal in cents.
@@ -315,6 +328,9 @@ pub struct Household {
     pub arrears: Money,
     pub days_in_arrears: u32,
     pub formed_day: u64,
+    /// The household owns its home outright (no rent).
+    #[serde(default)]
+    pub owned: bool,
 }
 
 // ---------------------------------------------------------------- citizens
@@ -385,6 +401,16 @@ pub enum ActionKind {
     Relax,
     SeekJob,
     Meetup,
+    /// Children and teenagers at school.
+    School,
+    /// A club's weekly meeting.
+    Club,
+    /// Evening study or training towards a career change.
+    Study,
+    /// Seeking out someone to make amends.
+    MakeAmends,
+    /// Young children playing at home or in the park.
+    Play,
 }
 
 impl ActionKind {
@@ -402,6 +428,11 @@ impl ActionKind {
             ActionKind::Relax => "Relaxing at home",
             ActionKind::SeekJob => "Looking for work",
             ActionKind::Meetup => "Meeting a friend",
+            ActionKind::School => "At school",
+            ActionKind::Club => "At a club meeting",
+            ActionKind::Study => "Studying",
+            ActionKind::MakeAmends => "Trying to make amends",
+            ActionKind::Play => "Playing",
         }
     }
     pub fn code(self) -> u8 {
@@ -421,6 +452,10 @@ impl ActionKind {
                 | ActionKind::Relax
                 | ActionKind::BuyGroceries
                 | ActionKind::SeekJob
+                | ActionKind::School
+                | ActionKind::Club
+                | ActionKind::MakeAmends
+                | ActionKind::Play
         )
     }
 }
@@ -458,6 +493,11 @@ pub struct Job {
     pub worked_today: bool,
     pub minutes_today: u32,
     pub manager: bool,
+    /// 0 junior, 1 senior, 2 lead. Promotions raise pay.
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default)]
+    pub last_promotion_day: u64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -488,6 +528,15 @@ pub enum MemoryKind {
     Gossip,
     Windfall,
     Hardship,
+    Born,
+    Bereavement,
+    Graduated,
+    Achieved,
+    Setback,
+    Promoted,
+    Reconciled,
+    ClubLife,
+    Inherited,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -650,12 +699,16 @@ pub struct DecisionRecord {
     pub target: Option<BuildingId>,
     pub candidates: Vec<Candidate>,
     pub constraints: Vec<String>,
+    /// Plain-language summary built from the scored factors (schema 2).
+    #[serde(default)]
+    pub summary: String,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LifeStatus {
     Active,
     Departed,
+    Deceased,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -703,6 +756,245 @@ pub struct Citizen {
     pub last_job_search: u64,
     /// Buildings that recently proved unreachable: (building, until_tick).
     pub unreachable: Vec<(BuildingId, u64)>,
+    // ---- added in world schema 2 (all default for older saves)
+    #[serde(default)]
+    pub values: Values,
+    #[serde(default)]
+    pub interests: Vec<Interest>,
+    #[serde(default)]
+    pub ambitions: Vec<Ambition>,
+    #[serde(default)]
+    pub beliefs: Vec<Belief>,
+    #[serde(default)]
+    pub parents: Vec<CitizenId>,
+    #[serde(default)]
+    pub children: Vec<CitizenId>,
+    /// Day of birth if born in town.
+    #[serde(default)]
+    pub born_day: Option<u64>,
+    #[serde(default)]
+    pub died_day: Option<u64>,
+    #[serde(default)]
+    pub education: Education,
+    #[serde(default)]
+    pub job_history: Vec<JobSpan>,
+    #[serde(default)]
+    pub home_history: Vec<HomeSpan>,
+    #[serde(default)]
+    pub clubs: Vec<ClubId>,
+    /// Peak savings ever held (financial milestones).
+    #[serde(default)]
+    pub peak_money: Money,
+}
+
+pub type ClubId = u32;
+
+/// What a resident cares about in life. Each value changes concrete choices.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Values {
+    pub family: f32,
+    pub wealth: f32,
+    pub status: f32,
+    pub community: f32,
+    pub security: f32,
+    pub adventure: f32,
+}
+
+impl Values {
+    pub fn is_unset(&self) -> bool {
+        self.family == 0.0
+            && self.wealth == 0.0
+            && self.status == 0.0
+            && self.community == 0.0
+            && self.security == 0.0
+            && self.adventure == 0.0
+    }
+    pub fn top(&self) -> (&'static str, f32) {
+        let v = [
+            ("family", self.family),
+            ("wealth", self.wealth),
+            ("status", self.status),
+            ("community", self.community),
+            ("security", self.security),
+            ("adventure", self.adventure),
+        ];
+        v.into_iter().fold(("family", -1.0), |a, b| if b.1 > a.1 { b } else { a })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Interest {
+    Reading,
+    Music,
+    Sport,
+    Gardening,
+    Cooking,
+    Games,
+}
+
+impl Interest {
+    pub const ALL: [Interest; 6] =
+        [Interest::Reading, Interest::Music, Interest::Sport, Interest::Gardening, Interest::Cooking, Interest::Games];
+    pub fn label(self) -> &'static str {
+        match self {
+            Interest::Reading => "reading",
+            Interest::Music => "music",
+            Interest::Sport => "sport",
+            Interest::Gardening => "gardening",
+            Interest::Cooking => "cooking",
+            Interest::Games => "board games",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AmbitionKind {
+    BuyHome,
+    BuildSavings,
+    OpenBusiness,
+    Promotion,
+    ChangeCareer,
+    StartFamily,
+    Reconcile,
+    RecoverFromHardship,
+}
+
+impl AmbitionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            AmbitionKind::BuyHome => "Buy a home",
+            AmbitionKind::BuildSavings => "Build up savings",
+            AmbitionKind::OpenBusiness => "Open a business",
+            AmbitionKind::Promotion => "Earn a promotion",
+            AmbitionKind::ChangeCareer => "Change career",
+            AmbitionKind::StartFamily => "Start a family",
+            AmbitionKind::Reconcile => "Make peace with someone",
+            AmbitionKind::RecoverFromHardship => "Get back on their feet",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum AmbitionStatus {
+    Active,
+    Achieved,
+    Failed,
+    Abandoned,
+}
+
+/// A long-term goal pursued across days, seasons or years.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Ambition {
+    pub kind: AmbitionKind,
+    pub status: AmbitionStatus,
+    pub started_day: u64,
+    pub deadline_day: u64,
+    pub ended_day: Option<u64>,
+    pub progress: f32,
+    /// Money target, person or vocation index depending on kind.
+    pub target_amount: Money,
+    pub target_person: Option<CitizenId>,
+    pub target_vocation: Option<BizKind>,
+    pub attempts: u32,
+    /// Why it was adopted (shown in the UI).
+    pub reason: String,
+    /// How it ended.
+    pub outcome: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BeliefKind {
+    /// A recorded event (witnessed, heard, or read in The Sentinel).
+    News,
+    /// Speculation that a business is in trouble.
+    RumourStruggling,
+    /// Speculation that two people are romantically involved.
+    RumourRomance,
+    /// Speculation that someone is short of money.
+    RumourHardship,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BeliefSource {
+    Witnessed,
+    Heard,
+    Newspaper,
+}
+
+/// Something a resident believes. News is tied to a recorded event; rumours are guesses
+/// that may later be confirmed or turn out false.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Belief {
+    pub key: u64,
+    pub kind: BeliefKind,
+    pub event: Option<EventId>,
+    pub subject: Option<CitizenId>,
+    pub subject2: Option<CitizenId>,
+    pub business: Option<BusinessId>,
+    pub confidence: f32,
+    pub source: BeliefSource,
+    pub from: Option<CitizenId>,
+    pub tick: u64,
+    pub hops: u8,
+    pub importance: u8,
+    /// None = unresolved, Some(true) confirmed by events, Some(false) proved wrong.
+    pub confirmed: Option<bool>,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Education {
+    pub school_days: u32,
+    /// 0 none recorded, 1 schooling begun, 2 finished school, 3 retrained as adult.
+    pub level: u8,
+    pub graduated_day: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct JobSpan {
+    pub business: BusinessId,
+    pub name: String,
+    pub title: String,
+    pub from_day: u64,
+    pub to_day: Option<u64>,
+    pub ended: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct HomeSpan {
+    pub building: BuildingId,
+    pub name: String,
+    pub from_day: u64,
+    pub to_day: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Club {
+    pub id: ClubId,
+    pub name: String,
+    pub interest: Interest,
+    pub founder: CitizenId,
+    pub members: Vec<CitizenId>,
+    pub venue: BuildingId,
+    pub weekday: u32,
+    pub hour: u32,
+    pub founded_day: u64,
+    pub meetings: u32,
+    pub last_attendance: u32,
+    pub weak_meetings: u32,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Construction {
+    pub building: BuildingId,
+    pub target: BuildingKind,
+    pub target_name: String,
+    pub started_day: u64,
+    pub finish_day: u64,
+    pub units: u32,
+    pub floors: u8,
+    pub reason: String,
 }
 
 impl Citizen {
@@ -764,6 +1056,26 @@ pub enum EventKind {
     Intervention,
     Milestone,
     Gossip,
+    Birth,
+    Death,
+    Inheritance,
+    Graduation,
+    MovedOut,
+    AmbitionAchieved,
+    AmbitionFailed,
+    AmbitionAbandoned,
+    HomePurchase,
+    Promotion,
+    CareerChange,
+    Reconciled,
+    ClubFounded,
+    ClubMeeting,
+    ClubDissolved,
+    ConstructionStarted,
+    ConstructionFinished,
+    Renovation,
+    RumourConfirmed,
+    RumourDisproved,
 }
 
 impl EventKind {
@@ -799,6 +1111,26 @@ impl EventKind {
             EventKind::Intervention => "Intervention",
             EventKind::Milestone => "Milestone",
             EventKind::Gossip => "Gossip",
+            EventKind::Birth => "Birth",
+            EventKind::Death => "Death",
+            EventKind::Inheritance => "Inheritance",
+            EventKind::Graduation => "Graduation",
+            EventKind::MovedOut => "Leaving home",
+            EventKind::AmbitionAchieved => "Dream achieved",
+            EventKind::AmbitionFailed => "Setback",
+            EventKind::AmbitionAbandoned => "Change of heart",
+            EventKind::HomePurchase => "Home purchase",
+            EventKind::Promotion => "Promotion",
+            EventKind::CareerChange => "Career change",
+            EventKind::Reconciled => "Reconciliation",
+            EventKind::ClubFounded => "New club",
+            EventKind::ClubMeeting => "Club meeting",
+            EventKind::ClubDissolved => "Club disbanded",
+            EventKind::ConstructionStarted => "Construction",
+            EventKind::ConstructionFinished => "New building",
+            EventKind::Renovation => "Renovation",
+            EventKind::RumourConfirmed => "Rumour confirmed",
+            EventKind::RumourDisproved => "Rumour disproved",
         }
     }
 }

@@ -132,6 +132,7 @@ fn biz_names(kind: BizKind) -> &'static [&'static str] {
         BizKind::Workshop => &["Ironwood Works", "Tinker & Gear", "Cedar Joinery", "Kilnfire Ceramics", "Brass Hollow Fabrication"],
         BizKind::TownHall => &["Town Hall"],
         BizKind::Park => &["Commons Park", "Willow Green", "Lantern Gardens", "Heron Park"],
+        BizKind::School => &["Town School"],
     }
 }
 
@@ -154,7 +155,7 @@ fn plan_households(pop: u32, rng: &mut Rng) -> Planned {
         } else if r < 0.64 {
             (1, 2)
         } else if r < 0.80 {
-            (2, 3)
+            (2, 3 + rng.usize(2) as u8)
         } else {
             (3, 2 + rng.usize(2) as u8)
         };
@@ -184,6 +185,27 @@ pub fn random_personality(rng: &mut Rng, shift: f32) -> Personality {
         p.agreeableness = (p.agreeableness + shift * 0.5).clamp(0.02, 0.98);
     }
     p
+}
+
+/// Personal values, loosely correlated with personality (ambitious people value status, etc.).
+pub fn random_values(rng: &mut Rng, p: &Personality) -> Values {
+    let mut n = |base: f32| (base + rng.normalish() * 0.15).clamp(0.02, 0.98);
+    Values {
+        family: n(0.35 + p.agreeableness * 0.3),
+        wealth: n(0.25 + p.ambition * 0.4),
+        status: n(0.15 + p.ambition * 0.35 + p.extraversion * 0.15),
+        community: n(0.2 + p.sociability * 0.35 + p.agreeableness * 0.15),
+        security: n(0.6 - p.risk * 0.4 + (1.0 - p.stability) * 0.1),
+        adventure: n(0.15 + p.openness * 0.35 + p.risk * 0.2),
+    }
+}
+
+pub fn random_interests(rng: &mut Rng) -> Vec<Interest> {
+    let mut all = Interest::ALL.to_vec();
+    rng.shuffle(&mut all);
+    all.truncate(1 + rng.usize(2));
+    all.sort();
+    all
 }
 
 pub fn random_appearance(rng: &mut Rng, age: u32) -> Appearance {
@@ -224,6 +246,8 @@ pub fn new_citizen(
     let personality = random_personality(rng, shift);
     let appearance = random_appearance(rng, age);
     let skill = (0.35 + rng.f32() * 0.4 + (age.min(50) as f32 - 18.0) * 0.006).clamp(0.1, 1.0);
+    let values = random_values(rng, &personality);
+    let interests = random_interests(rng);
     let vocation = *rng.pick(&BizKind::ALL_PRIVATE);
     Citizen {
         id,
@@ -278,6 +302,19 @@ pub fn new_citizen(
         path_failures: 0,
         last_job_search: 0,
         unreachable: Vec::new(),
+        values,
+        interests,
+        ambitions: Vec::new(),
+        beliefs: Vec::new(),
+        parents: Vec::new(),
+        children: Vec::new(),
+        born_day: None,
+        died_day: None,
+        education: Education { school_days: 0, level: if age >= 18 { 2 } else { 1 }, graduated_day: None },
+        job_history: Vec::new(),
+        home_history: Vec::new(),
+        clubs: Vec::new(),
+        peak_money: 0,
     }
 }
 
@@ -312,6 +349,7 @@ fn kind_size(kind: BuildingKind, rng: &mut Rng) -> (i32, i32, u8) {
         BuildingKind::Office => (3, 3, 4 + rng.usize(3) as u8),
         BuildingKind::Workshop => (3, 3, 1 + rng.usize(2) as u8),
         BuildingKind::Grocery | BuildingKind::Restaurant => (3, 2, 1 + rng.usize(2) as u8),
+        BuildingKind::School => (3, 3, 2),
         _ => (2, 2, 1 + rng.usize(2) as u8),
     }
 }
@@ -358,6 +396,10 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
             commercial.push(k);
         }
     }
+    // Families with children need a school.
+    if pop >= 30 {
+        commercial.push(BizKind::School);
+    }
     let adults_working = (pop as f32 * 0.82) as u32;
     let parks = (pop / 170).max(1);
     let mut jobs: u32 =
@@ -403,6 +445,12 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         outbox: Vec::new(),
         occupancy: Vec::new(),
         decide_depth: 0,
+        clubs: Vec::new(),
+        constructions: Vec::new(),
+        spread_log: VecDeque::new(),
+        rumours: VecDeque::new(),
+        housing_pressure_days: 0,
+        labour_surplus_days: 0,
     };
 
     // ---- zoning by block
@@ -612,10 +660,14 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         let last = rng.pick(LAST_NAMES).to_string();
         let home = unit_slots.pop();
         let mut members = Vec::new();
+        // Families: two parents and their children (some grown up, many still at home and school).
+        let grown = *kind == 2 && rng.chance(0.35);
+        let parent_age = if grown { 44 + rng.usize(20) as u32 } else { 28 + rng.usize(20) as u32 };
         for m in 0..*size {
             let age = match (kind, m) {
-                (2, 2) => 18 + rng.usize(8) as u32, // adult child
-                (2, _) => 42 + rng.usize(25) as u32,
+                (2, 0) | (2, 1) => parent_age + rng.usize(4) as u32,
+                (2, _) if grown => 18 + rng.usize(8) as u32,
+                (2, _) => (2 + rng.usize(16) as u32).min(parent_age.saturating_sub(20)),
                 (3, _) => 20 + rng.usize(15) as u32,
                 _ => 19 + rng.usize(60) as u32,
             };
@@ -623,7 +675,14 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
             let first = next_first(&mut rng);
             let id = world.citizens.len() as u32;
             let mut c = new_citizen(world.tick, id, &mut rng, first, last_name, age, hid, 0.0);
-            c.money = (20_000 + (rng.f32() * rng.f32() * 600_000.0) as i64) + age as i64 * 800;
+            c.money = if age < 18 { 0 } else { (20_000 + (rng.f32() * rng.f32() * 600_000.0) as i64) + age as i64 * 800 };
+            if age < 18 {
+                c.skill = 0.1;
+                c.education.school_days = (age.saturating_sub(6) * 150).min(1_800);
+            }
+            if *kind == 2 && m >= 2 && members.len() >= 2 {
+                c.parents = vec![members[0], members[1]];
+            }
             members.push(id);
             world.citizens.push(c);
         }
@@ -663,6 +722,13 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
                 world.citizens[ia as usize].relations.insert(ib, r);
             }
         }
+        if *kind == 2 {
+            for &child in members.iter().skip(2) {
+                for &parent in members.iter().take(2) {
+                    world.citizens[parent as usize].children.push(child);
+                }
+            }
+        }
         let name = if *kind == 3 { "Shared flat".to_string() } else { format!("The {}s", last) };
         world.households.push(Household {
             id: hid,
@@ -673,6 +739,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
             arrears: 0,
             days_in_arrears: 0,
             formed_day: 0,
+            owned: false,
         });
         if let Some(h) = home {
             world.buildings[h as usize].households.push(hid);
@@ -702,14 +769,15 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
     }
 
     // ---- businesses
-    let mut owner_pool: Vec<u32> = world.citizens.iter().filter(|c| !c.retired && c.personality.ambition > 0.55).map(|c| c.id).collect();
+    let mut owner_pool: Vec<u32> =
+        world.citizens.iter().filter(|c| !c.retired && c.age >= 25 && c.personality.ambition > 0.55).map(|c| c.id).collect();
     rng.shuffle(&mut owner_pool);
     world_add_business(&mut world, BizKind::TownHall, 0, None, &mut rng);
     for &pb in &park_buildings {
         world_add_business(&mut world, BizKind::Park, pb, None, &mut rng);
     }
     for (k, bid) in businesses_planned {
-        let owner = if !k.exports() && rng.chance(0.6) { owner_pool.pop() } else { None };
+        let owner = if !k.exports() && !k.is_public() && rng.chance(0.6) { owner_pool.pop() } else { None };
         world_add_business(&mut world, k, bid, owner, &mut rng);
     }
     // Owners work at their own business.
@@ -719,7 +787,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         }
     }
     // Fill jobs from the workforce, preferring vocation matches.
-    let mut workforce: Vec<u32> = world.citizens.iter().filter(|c| !c.retired && c.job.is_none()).map(|c| c.id).collect();
+    let mut workforce: Vec<u32> = world.citizens.iter().filter(|c| !c.retired && c.age >= 18 && c.job.is_none()).map(|c| c.id).collect();
     rng.shuffle(&mut workforce);
     let keep_unemployed = (workforce.len() as f32 * 0.06).ceil() as usize;
     let mut idle: Vec<u32> = workforce.split_off(workforce.len().saturating_sub(keep_unemployed));

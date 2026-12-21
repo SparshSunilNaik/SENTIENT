@@ -119,7 +119,7 @@ fn set_param(w: &mut World, key: &str, value: f64) -> Result<String, String> {
 }
 
 /// Find a free 4x4 garden lot touching a road. Returns (x, y, facing).
-fn free_lot(w: &World) -> Option<(i32, i32, Facing)> {
+pub fn free_lot(w: &World) -> Option<(i32, i32, Facing)> {
     let m = &w.map;
     for j in 0..m.blocks_y {
         for i in 0..m.blocks_x {
