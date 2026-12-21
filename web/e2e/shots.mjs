@@ -71,6 +71,52 @@ if (process.argv.includes('--atmosphere')) {
   const st = await page.evaluate(() => window.__renderer.stats);
   console.log('render stats while moving', JSON.stringify(st));
 }
+if (process.argv.includes('--extra')) {
+  // v0.9.5 features: life story, community, seasons, a building site and spectator mode.
+  const someone = await page.evaluate(() => fetch('/api/citizens').then((r) => r.json()).then((cs) => {
+    const withKids = cs.find((c) => c.active && c.age > 35 && c.age < 70);
+    return (withKids ?? cs[0]).id;
+  }));
+  await page.goto(base + `/#/residents/${someone}`);
+  await page.waitForSelector('[role=tab]:has-text("Life story")', { timeout: 10000 });
+  await page.click('[role=tab]:has-text("Life story")');
+  await page.waitForSelector('.chapter h3', { timeout: 10000 });
+  await page.waitForTimeout(800);
+  await stamp('life-story');
+  await page.click('[role=tab]:has-text("Mind")');
+  await page.waitForTimeout(800);
+  await stamp('mind');
+  await page.goto(base + '/#/society');
+  await page.waitForSelector('h2:has-text("Clubs")', { timeout: 10000 });
+  await page.evaluate(() => document.querySelector('h2:has-text("Clubs")') ?? 0);
+  await page.evaluate(() => [...document.querySelectorAll('h2')].find((h) => h.textContent === 'Talk of the town')?.scrollIntoView());
+  await page.waitForTimeout(800);
+  await stamp('community');
+  await page.goto(base + '/#/world');
+  await page.waitForFunction(() => window.__renderer && window.__frame);
+  await api('/api/control', { action: 'pause' });
+  await page.evaluate(() => { const r = window.__renderer; r.forceDaylight = 1; r.forceSeason = 'Winter'; r.home(); });
+  await page.waitForTimeout(2500);
+  await stamp('world-winter');
+  await page.evaluate(() => { const r = window.__renderer; r.forceSeason = 'Autumn'; });
+  await page.waitForTimeout(2500);
+  await stamp('world-autumn');
+  const site = await page.evaluate(() => window.__renderer.worldInfo.buildings.find((b) => b.kind === 'Construction' || b.kind === 'School'));
+  if (site) {
+    await page.evaluate((b) => { const r = window.__renderer; r.forceSeason = null; r.centerOnTile(b.x + b.w / 2, b.y + b.h / 2, 2.1); }, site);
+    await page.waitForTimeout(2500);
+    await stamp(site.kind === 'School' ? 'world-school' : 'world-construction');
+  }
+  await page.evaluate(() => { const r = window.__renderer; r.forceDaylight = null; r.forceSeason = null; });
+  await api('/api/control', { action: 'speed', speed: 2 });
+  await api('/api/control', { action: 'resume' });
+  await page.keyboard.press('v');
+  await page.waitForSelector('.spectator .spec-clock', { timeout: 5000 });
+  await page.waitForTimeout(5000);
+  await stamp('spectator');
+  await page.keyboard.press('Escape');
+  await api('/api/control', { action: 'speed', speed: 1 });
+}
 await page.goto(base + '/#/world');
 await page.waitForTimeout(1500);
 console.log('errors', JSON.stringify(errors));
