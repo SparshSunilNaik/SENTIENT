@@ -17,7 +17,7 @@ sentient headless --seed 7 --population 60 --days 5            # invariants chec
 |---|---|---|---|
 | Core unit tests (rng, time, map/A*, memory, interview) | 13 | pass | pass |
 | Core simulation tests (`tests/simulation.rs`) | 20 | pass | pass |
-| Server tests (store, LLM adapter) | 8 | pass | pass |
+| Server tests (store, LLM adapter, import trial-run, Host/Origin guard) | 11 | pass | pass |
 | Web unit tests (vitest) | 6 | pass | pass |
 | End-to-end browser checks (`e2e/run.mjs`) | 15 | pass (Chrome) | pass (Edge 159) |
 
@@ -40,7 +40,7 @@ CI (GitHub Actions) runs format, clippy, all Rust tests and a headless smoke run
 - Money is conserved through economic shocks and God Mode grants.
 
 ## Server tests
-Snapshot round trip; recovery skips a corrupted newest snapshot; automatic snapshot pruning keeps manual saves; events persist, filter by resident and truncate on restore; reopening doesn't run destructive migrations. LLM adapter: disabled by default, eligibility, daily limit, token accounting and cache; talks to a mock Ollama-compatible endpoint; fails gracefully for unreachable or https endpoints.
+Import trial-run rejects tampered worlds; only local Host/Origin values are accepted. Snapshot round trip; recovery skips a corrupted newest snapshot; automatic snapshot pruning keeps manual saves; events persist, filter by resident and truncate on restore; reopening doesn't run destructive migrations. LLM adapter: disabled by default, eligibility, daily limit, token accounting and cache; talks to a mock Ollama-compatible endpoint (including chunked responses split inside multi-byte characters); fails gracefully for unreachable or https endpoints.
 
 ## End-to-end checks
 Town renders on CPU canvases (self-check plus pixel sampling), Space pauses/resumes, number keys change speed, wheel zooms and drag pans, selecting a resident opens the inspector, decision explanations visible, asking a resident returns an answer, H hides the interface, resident search, an unknown resident shows a clear error, the society graph responds to clicks, economy indicators and business table, chronicle edition and archive search, saving from the Laboratory creates a snapshot, and no uncaught page errors.
