@@ -29,5 +29,14 @@ Persistent record so work can resume after interruption. Newest entries at the b
   panic recovery, departed partners, static path safety, LLM client robustness, schema v2 event index).
 - Windows: demo world (Eldercombe) running on 127.0.0.1:7878; clean world `main` (Ashhaven) prepared.
 
+## v0.9.5 (enhancement and hardening)
+- Backup of owner worlds before any change: C:\SENTIENT\backups\v0.9.0-20261221-2157 (verified with `sentient check`). Baseline benchmark: artifacts\bench-v0.9.0.json.
+- World schema 2 (serde defaults + deterministic migration). New modules: lifecycle, ambitions, info, community, development, lifestory, scenarios.
+- Long-run fixes: pensions before rent (evictions 246-468 -> 0), news/rumour spread tuning, labour slack, minors' relations bounded.
+- Frontend: Mind/family/life story, community and spread views, Sentinel sections, scenario library, seasons and new art, spectator director, ambient sound, settings, first-run guide.
+- Security review (independent agent): no critical/high; all medium/low items fixed with tests.
+- Render regression found at dusk (200 ms redraws) and fixed with cross-faded day/night cache layers.
+- Windows: 62 Rust + 6 web + 23 e2e (Edge) pass; benchmarks at 50-1000; owner worlds migrated; Millhaven (`heritage`) added; v0.9.5 running on 127.0.0.1:7878 with Eldercombe.
+
 ## Status
-v0.1-v0.9 complete; see docs/HANDOVER.md. Next action: owner acceptance on the desktop, then tag v1.0.
+v0.9.5 release candidate complete; see docs/HANDOVER.md. Next action: owner acceptance on the desktop, then tag v1.0.
