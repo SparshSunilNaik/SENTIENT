@@ -1,0 +1,208 @@
+//! HTTP + WebSocket API. Handlers only forward requests to the simulation thread.
+
+use crate::engine::{Reply, Request, Responder};
+use axum::body::Bytes;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use rust_embed::RustEmbed;
+use sentient_core::control::{Intervention, Mode};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use tokio::sync::{broadcast, oneshot};
+
+#[derive(RustEmbed)]
+#[folder = "../../web/dist"]
+struct Assets;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub tx: Sender<(Request, Responder)>,
+    pub frames: broadcast::Sender<Arc<String>>,
+    pub web_dir: Option<PathBuf>,
+    pub shutdown: Arc<tokio::sync::Notify>,
+}
+
+async fn ask(st: &AppState, req: Request) -> Result<Reply, String> {
+    let (tx, rx) = oneshot::channel();
+    st.tx.send((req, tx)).map_err(|_| "simulation is not running".to_string())?;
+    rx.await.map_err(|_| "simulation did not answer".to_string())?
+}
+
+fn respond(r: Result<Reply, String>) -> Response {
+    match r {
+        Ok(Reply::Json(v)) => Json(v).into_response(),
+        Ok(Reply::Bytes(b, name)) => (
+            [(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))],
+            b,
+        )
+            .into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn go(st: AppState, req: Request) -> Response {
+    respond(ask(&st, req).await)
+}
+
+fn qp<T: std::str::FromStr>(q: &HashMap<String, String>, k: &str) -> Option<T> {
+    q.get(k).and_then(|v| v.parse().ok())
+}
+
+#[derive(Deserialize)]
+struct ControlBody {
+    action: String,
+    speed: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct ModeBody {
+    mode: Mode,
+}
+
+#[derive(Deserialize)]
+struct ExperimentBody {
+    intervention: Intervention,
+    days: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct LabelBody {
+    label: Option<String>,
+    snapshot: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct NewWorldBody {
+    name: String,
+    seed: Option<String>,
+    population: Option<u32>,
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(|| async { Json(json!({"ok": true, "name": "SENTIENT", "version": env!("CARGO_PKG_VERSION")})) }))
+        .route("/api/world", get(|State(s): State<AppState>| go(s, Request::Static)))
+        .route("/api/frame", get(|State(s): State<AppState>| go(s, Request::Frame)))
+        .route("/api/summary", get(|State(s): State<AppState>| go(s, Request::Summary)))
+        .route("/api/metrics", get(|State(s): State<AppState>| go(s, Request::Metrics)))
+        .route("/api/citizens", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Citizens(q.get("q").cloned()))))
+        .route("/api/citizen/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Citizen(id))))
+        .route("/api/building/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Building(id))))
+        .route("/api/economy", get(|State(s): State<AppState>| go(s, Request::Economy)))
+        .route("/api/society", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Society(qp(&q, "min").unwrap_or(0.15)))))
+        .route("/api/chronicle", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Chronicle { before: qp(&q, "before"), limit: qp(&q, "limit").unwrap_or(60) })))
+        .route("/api/chronicle/{day}", get(|State(s): State<AppState>, Path(day): Path<u64>| go(s, Request::Edition(day))))
+        .route("/api/events", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+            let req = Request::Events {
+                q: q.get("q").cloned(), kind: q.get("kind").cloned(), min: qp(&q, "min").unwrap_or(0),
+                citizen: qp(&q, "citizen"), building: qp(&q, "building"), before: qp(&q, "before"), limit: qp(&q, "limit").unwrap_or(100),
+            };
+            go(s, req)
+        }))
+        .route("/api/event/{id}", get(|State(s): State<AppState>, Path(id): Path<i64>| go(s, Request::Event(id))))
+        .route("/api/control", post(|State(s): State<AppState>, Json(b): Json<ControlBody>| async move {
+            let req = match b.action.as_str() {
+                "pause" => Request::Pause(true),
+                "resume" => Request::Pause(false),
+                "speed" => Request::Speed(b.speed.unwrap_or(1)),
+                _ => return respond(Err("unknown action".into())),
+            };
+            go(s, req).await
+        }))
+        .route("/api/mode", post(|State(s): State<AppState>, Json(b): Json<ModeBody>| go(s, Request::SetMode(b.mode))))
+        .route("/api/intervene", post(|State(s): State<AppState>, Json(iv): Json<Intervention>| go(s, Request::Intervene(iv))))
+        .route("/api/experiment", post(|State(s): State<AppState>, Json(b): Json<ExperimentBody>| go(s, Request::Experiment { intervention: b.intervention, days: b.days.unwrap_or(14) })))
+        .route("/api/snapshots", get(|State(s): State<AppState>| go(s, Request::Snapshots)))
+        .route("/api/save", post(|State(s): State<AppState>, Json(b): Json<LabelBody>| go(s, Request::Save(b.label.unwrap_or_default()))))
+        .route("/api/branch", post(|State(s): State<AppState>, Json(b): Json<LabelBody>| go(s, Request::BranchFrom { snapshot: b.snapshot, label: b.label.unwrap_or_default() })))
+        .route("/api/worlds", get(|State(s): State<AppState>| go(s, Request::Worlds)).post(|State(s): State<AppState>, Json(b): Json<NewWorldBody>| {
+            let seed = b.seed.as_deref().and_then(|x| x.trim().parse::<u64>().ok()).unwrap_or_else(crate::random_seed);
+            go(s, Request::NewWorld { name: b.name, seed, population: b.population.unwrap_or(50) })
+        }))
+        .route("/api/worlds/{name}/open", post(|State(s): State<AppState>, Path(n): Path<String>| go(s, Request::OpenWorld(n))))
+        .route("/api/compare", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Compare { a: q.get("a").cloned().unwrap_or_default(), b: q.get("b").cloned().unwrap_or_default() })))
+        .route("/api/export", get(|State(s): State<AppState>| go(s, Request::Export)))
+        .route("/api/import", post(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>, body: Bytes| go(s, Request::Import { bytes: body.to_vec(), name: q.get("name").cloned().unwrap_or_default() })))
+        .route("/api/shutdown", post(|State(s): State<AppState>| async move {
+            s.shutdown.notify_one();
+            Json(json!({"ok": true, "message": "Saving and shutting down"}))
+        }))
+        .route("/ws", get(ws_handler))
+        .fallback(static_handler)
+        .with_state(state)
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
+    ws.on_upgrade(move |socket| ws_loop(socket, s))
+}
+
+async fn ws_loop(mut socket: WebSocket, s: AppState) {
+    let mut rx = s.frames.subscribe();
+    if let Ok(Reply::Json(v)) = ask(&s, Request::Frame).await {
+        if socket.send(Message::Text(v.to_string().into())).await.is_err() {
+            return;
+        }
+    }
+    loop {
+        tokio::select! {
+            msg = rx.recv() => match msg {
+                Ok(frame) => {
+                    if socket.send(Message::Text(frame.as_str().into())).await.is_err() {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            },
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            }
+        }
+    }
+}
+
+async fn static_handler(State(s): State<AppState>, uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    if path.starts_with("api/") {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "unknown endpoint"}))).into_response();
+    }
+    if let Some(dir) = &s.web_dir {
+        let p = dir.join(path);
+        let p = if p.is_file() && !path.contains("..") { p } else { dir.join("index.html") };
+        return match std::fs::read(&p) {
+            Ok(b) => {
+                let mime = mime_guess::from_path(&p).first_or_octet_stream();
+                ([(header::CONTENT_TYPE, mime.as_ref().to_string())], b).into_response()
+            }
+            Err(_) => (StatusCode::NOT_FOUND, "UI not built").into_response(),
+        };
+    }
+    let asset = Assets::get(path).map(|a| (a, path)).or_else(|| Assets::get("index.html").map(|a| (a, "index.html")));
+    match asset {
+        Some((a, p)) => {
+            let mime = mime_guess::from_path(p).first_or_octet_stream();
+            let cache = if p == "index.html" { "no-cache" } else { "public, max-age=31536000, immutable" };
+            ([(header::CONTENT_TYPE, mime.as_ref().to_string()), (header::CACHE_CONTROL, cache.to_string())], a.data.into_owned()).into_response()
+        }
+        None => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string())],
+            "<h1>SENTIENT</h1><p>The simulation is running, but the web UI was not built into this binary. Build it with <code>npm run build</code> in <code>web/</code> and rebuild the server.</p>".to_string(),
+        )
+            .into_response(),
+    }
+}
+
+#[allow(dead_code)]
+fn _value(_: Value) {}
