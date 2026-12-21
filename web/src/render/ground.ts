@@ -61,8 +61,11 @@ export class Ground {
         const night = makeCanvas(day.width, day.height);
         const n = night.getContext('2d')!;
         n.drawImage(day, 0, 0);
+        // Tint only painted ground; the chunk's transparent corners must stay transparent.
+        n.globalCompositeOperation = 'source-atop';
         n.fillStyle = 'rgba(12,20,46,0.66)';
         n.fillRect(0, 0, night.width, night.height);
+        n.globalCompositeOperation = 'source-over';
         n.scale(this.scale, this.scale);
         n.translate(-minX, -minY);
         n.globalCompositeOperation = 'lighter';
@@ -82,6 +85,11 @@ export class Ground {
           n.fill();
           n.restore();
         }
+        // Keep light pools only where this chunk has ground, so chunks never bleed into each other.
+        n.setTransform(1, 0, 0, 1, 0, 0);
+        n.globalCompositeOperation = 'destination-in';
+        n.drawImage(day, 0, 0);
+        n.globalCompositeOperation = 'source-over';
         this.chunks.push({ day, night, x: minX, y: minY, w, h });
       }
     }

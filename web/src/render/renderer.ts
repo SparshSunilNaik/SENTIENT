@@ -43,8 +43,8 @@ export class CityRenderer {
   private g: CanvasRenderingContext2D;
   private world!: WorldStatic;
   private ground!: Ground;
-  private buildings: { b: BuildingInfo; sprite: Sprite; hull: [number, number][]; ax: number; ay: number; depth: number }[] = [];
-  private decor: { sprite: Sprite; x: number; y: number; ax: number; ay: number; depth: number; lamp: boolean }[] = [];
+  private buildings: { b: BuildingInfo; sprite: Sprite; hull: [number, number][]; ax: number; ay: number; depth: number; box?: [number, number, number, number] }[] = [];
+  private decor: { sprite: Sprite; x: number; y: number; ax: number; ay: number; depth: number; lamp: boolean; occ: [number, number, number, number] | null }[] = [];
   private people = new Map<number, PersonSprites>();
   private weather = new WeatherFx();
   private raf = 0;
@@ -109,7 +109,12 @@ export class CityRenderer {
         const jx = kind === 'Lamp' || kind === 'Fountain' || kind === 'Bench' ? 0 : (hash(x, y, 1) - 0.5) * 0.3;
         const jy = kind === 'Lamp' || kind === 'Fountain' || kind === 'Bench' ? 0 : (hash(x, y, 2) - 0.5) * 0.3;
         const [ax, ay] = iso(x + 0.5 + jx, y + 0.5 + jy);
-        return { sprite: s, x: x + 0.5 + jx, y: y + 0.5 + jy, ax, ay, depth: x + y + 1 + jx + jy, lamp: kind === 'Lamp' };
+        // Tight screen bounds of what can hide a resident (thin props never occlude).
+        const tight: Record<string, [number, number, number, number]> = {
+          TreeRound: [-16, -46, 16, 2], TreeBlossom: [-16, -46, 16, 2], TreePine: [-14, -52, 14, 2], Bush: [-10, -16, 10, 2], Fountain: [-24, -26, 24, 8],
+        };
+        const b = tight[kind];
+        return { sprite: s, x: x + 0.5 + jx, y: y + 0.5 + jy, ax, ay, depth: x + y + 1 + jx + jy, lamp: kind === 'Lamp', occ: b ? [ax + b[0], ay + b[1], ax + b[2], ay + b[3]] : null };
       });
     this.people.clear();
     this.worldVersion++;
@@ -398,7 +403,7 @@ export class CityRenderer {
         const by0 = sy - 28;
         const bx1 = sx + 9;
         const by1 = sy + 3;
-        const overlaps = (s: Sprite, ax: number, ay: number) => ax + s.ox < bx1 && ax + s.ox + s.w > bx0 && ay + s.oy < by1 && ay + s.oy + s.h > by0;
+        const hit = (bb: [number, number, number, number]) => bb[0] < bx1 && bb[2] > bx0 && bb[1] < by1 && bb[3] > by0;
         let clipped = false;
         const occlude = (s: Sprite, ax: number, ay: number, lit: number) => {
           if (!clipped) {
@@ -410,8 +415,19 @@ export class CityRenderer {
           }
           this.drawSprite(g, s, ax, ay, nightBucket, lit);
         };
-        for (const it of this.buildings) if (it.depth > pp.depth && overlaps(it.sprite, it.ax, it.ay)) occlude(it.sprite, it.ax, it.ay, this.litLevel(it.b, hour, nightBucket));
-        for (const d of this.decor) if (d.depth > pp.depth && overlaps(d.sprite, d.ax, d.ay)) occlude(d.sprite, d.ax, d.ay, nightBucket > 0.25 ? nightBucket : 0);
+        // Far out, residents are a few pixels tall and occlusion is imperceptible; skip the work.
+        if (z >= 0.6) {
+          for (const it of this.buildings) {
+            if (it.depth <= pp.depth) continue;
+            if (!it.box) {
+              const xs = it.hull.map((q) => q[0]);
+              const ys = it.hull.map((q) => q[1]);
+              it.box = [Math.min(...xs) - 4, Math.min(...ys) - 30, Math.max(...xs) + 4, Math.max(...ys)];
+            }
+            if (hit(it.box)) occlude(it.sprite, it.ax, it.ay, this.litLevel(it.b, hour, nightBucket));
+          }
+          for (const d of this.decor) if (d.occ && d.depth > pp.depth && hit(d.occ)) occlude(d.sprite, d.ax, d.ay, nightBucket > 0.25 ? nightBucket : 0);
+        }
         if (clipped) g.restore();
         if (id === sel) {
           g.strokeStyle = '#F4B860';

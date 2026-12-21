@@ -698,7 +698,9 @@ fn dialogue(
         Outcome::Chat => {
             // Weather and season
             let season = clock.season;
+            let dark = !(7..20).contains(&clock.hour);
             opts.push(match (w.weather.kind, season) {
+                (WeatherKind::Clear, _) if dark => format!("{an}: \"Look at all those stars, {bn}.\""),
                 (WeatherKind::Clear, crate::time::Season::Summer) => {
                     format!("{an}: \"Hot one today, {bn}. I'd live in the park if I could.\"")
                 }
