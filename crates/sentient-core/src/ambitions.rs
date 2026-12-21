@@ -137,8 +137,8 @@ fn consider(w: &mut World, cid: CitizenId, day: u64) {
     let roll = crate::rng::noise01(w.seed ^ day, cid as u64, 4040);
     // Hardship comes first.
     if (h.arrears > 0 || c.days_broke > 3 || (c.job.is_none() && !c.retired && runway < 5.0)) && cooled(AmbitionKind::RecoverFromHardship) {
-        let mut a = new(AmbitionKind::RecoverFromHardship, DAYS_PER_SEASON, day, "Money ran short".into());
-        a.target_amount = cost * 10;
+        let mut a = new(AmbitionKind::RecoverFromHardship, DAYS_PER_SEASON * 2, day, "Money ran short".into());
+        a.target_amount = cost * 5;
         adopt(w, cid, a);
         return;
     }
@@ -260,13 +260,16 @@ fn resolve(w: &mut World, cid: CitizenId, day: u64) {
         let strained = c.stress > 0.85 && !matches!(a.kind, AmbitionKind::RecoverFromHardship);
         match a.kind {
             AmbitionKind::RecoverFromHardship => {
-                let h = &w.households[c.household as usize];
-                let ok = h.arrears == 0 && c.money > cost * 10 && (c.job.is_some() || c.retired);
-                set_progress(w, cid, a.kind, (c.money as f32 / (cost * 10).max(1) as f32).min(1.0));
+                let arrears = w.households[c.household as usize].arrears;
+                let earning = c.job.is_some() || c.retired;
+                let ok = arrears == 0 && c.money > cost * 5 && earning;
+                set_progress(w, cid, a.kind, (c.money as f32 / (cost * 5).max(1) as f32).min(1.0));
                 if ok {
                     end(w, cid, a.kind, AmbitionStatus::Achieved, "back on steady ground with rent paid and savings put by.".into());
+                } else if overdue && earning && arrears == 0 {
+                    end(w, cid, a.kind, AmbitionStatus::Achieved, "back in work with the rent paid, though savings are still thin.".into());
                 } else if overdue {
-                    end(w, cid, a.kind, AmbitionStatus::Failed, "still struggling a season later.".into());
+                    end(w, cid, a.kind, AmbitionStatus::Failed, "still struggling two seasons later.".into());
                 }
             }
             AmbitionKind::BuildSavings => {
