@@ -88,7 +88,6 @@ if (process.argv.includes('--extra')) {
   await stamp('mind');
   await page.goto(base + '/#/society');
   await page.waitForSelector('h2:has-text("Clubs")', { timeout: 10000 });
-  await page.evaluate(() => document.querySelector('h2:has-text("Clubs")') ?? 0);
   await page.evaluate(() => [...document.querySelectorAll('h2')].find((h) => h.textContent === 'Talk of the town')?.scrollIntoView());
   await page.waitForTimeout(800);
   await stamp('community');
