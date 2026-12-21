@@ -167,6 +167,7 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
     let p_flirt = if eligible_for_romance(w, a, b) && aff_ab > 0.3 && fam_ab > 0.25 { 0.25 } else { 0.0 };
     let p_deep = if fam_ab > 0.25 { fam_ab * 0.3 * (pa.openness + pb.openness) * 0.5 + trust_ba * 0.08 } else { 0.0 };
 
+    let mut argument_about: Option<String> = None;
     let roll = w.rng.f32();
     let outcome = if roll < p_arg {
         Outcome::Argument
@@ -223,6 +224,7 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
                 c.reputation = (c.reputation - 0.01).max(0.0);
             }
             let topic = argument_topic(w, a, b);
+            argument_about = Some(topic.clone());
             let args = rel(w, a, b).map(|r| r.arguments).unwrap_or(1);
             let importance = if family {
                 15
@@ -341,7 +343,7 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
     relation_milestone(w, a, b, before_ab, after_ab, before_ba, after_ba, building);
 
     // Dialogue feed
-    let (tone, line) = dialogue(w, a, b, outcome, building, clock);
+    let (tone, line) = dialogue(w, a, b, outcome, building, clock, argument_about.as_deref());
     w.talk_feed.push_back(TalkLine { tick: now, a, b, building, tone: tone.into(), line });
     while w.talk_feed.len() > TALK_FEED_LIMIT {
         w.talk_feed.pop_front();
@@ -682,81 +684,176 @@ fn dialogue(
     outcome: Outcome,
     building: Option<BuildingId>,
     clock: &Clock,
+    topic: Option<&str>,
 ) -> (&'static str, String) {
     let ca = &w.citizens[a as usize];
     let cb = &w.citizens[b as usize];
     let an = ca.first_name.clone();
     let bn = cb.first_name.clone();
-    let weather = w.weather.kind;
-    let r = w.rng.usize(1000);
-    let pick = |opts: &[String]| -> String { opts[r % opts.len()].clone() };
+    let now = w.tick;
+    let mut opts: Vec<String> = Vec::new();
+    let place = building.map(|x| &w.buildings[x as usize]);
     match outcome {
         Outcome::Chat => {
-            let mut opts: Vec<String> = vec![
-                match weather {
-                    WeatherKind::Clear => format!("{an}: \"Gorgeous day, {bn}. Feels like the whole town's outside.\""),
-                    WeatherKind::Rain => format!("{an}: \"This rain! I swear the gutters on our street are rivers now.\""),
-                    WeatherKind::Storm => format!("{an}: \"Did you hear that thunder last night, {bn}?\""),
-                    WeatherKind::Snow => format!("{an}: \"Snow again. The kids'll be out sledding by noon.\""),
-                    WeatherKind::Fog => format!("{an}: \"Couldn't see the end of the street this morning.\""),
-                    WeatherKind::Cloudy => format!("{an}: \"Grey skies, but at least it's dry.\""),
-                },
-                format!(
-                    "{an}: \"How's {}, {bn}?\"",
-                    cb.job.as_ref().map(|j| w.businesses[j.business as usize].name.clone()).unwrap_or_else(|| "the job hunt".into())
-                ),
-            ];
-            if let Some(j) = &ca.job {
-                opts.push(format!("{an}: \"Long shift at {} today. I could sleep for a week.\"", w.businesses[j.business as usize].name));
-            }
-            if clock.hour < 11 {
+            // Weather and season
+            let season = clock.season;
+            opts.push(match (w.weather.kind, season) {
+                (WeatherKind::Clear, crate::time::Season::Summer) => {
+                    format!("{an}: \"Hot one today, {bn}. I'd live in the park if I could.\"")
+                }
+                (WeatherKind::Clear, crate::time::Season::Winter) => format!("{an}: \"Cold, but at least the sun's out.\""),
+                (WeatherKind::Clear, _) => format!("{an}: \"Gorgeous day, {bn}. Feels like the whole town's outside.\""),
+                (WeatherKind::Rain, _) => format!("{an}: \"This rain! The gutters on my street are rivers now.\""),
+                (WeatherKind::Storm, _) => format!("{an}: \"Did you hear that thunder, {bn}?\""),
+                (WeatherKind::Snow, _) => format!("{an}: \"Snow again. I nearly slipped outside the bakery.\""),
+                (WeatherKind::Fog, _) => format!("{an}: \"Couldn't see the end of the street this morning.\""),
+                (WeatherKind::Cloudy, _) => format!("{an}: \"Grey skies, but at least it's dry.\""),
+            });
+            // Greetings by time of day
+            if clock.hour < 10 {
                 opts.push(format!("{an}: \"Morning, {bn}! You're up early.\""));
+            } else if clock.hour >= 20 {
+                opts.push(format!("{an}: \"Long day, {bn}? Mine felt like a week.\""));
             }
-            if let Some(ev) = w
+            // Work, grounded in the speaker's actual job and satisfaction
+            if let Some(j) = &ca.job {
+                let biz = &w.businesses[j.business as usize];
+                if ca.job_satisfaction > 0.7 {
+                    opts.push(format!("{an}: \"Things are good at {}. I actually like going in.\"", biz.name));
+                } else if ca.job_satisfaction < 0.35 {
+                    opts.push(format!("{an}: \"{} is wearing me down, {bn}. I keep checking the job board.\"", biz.name));
+                } else {
+                    opts.push(format!("{an}: \"Long shift at {} today. I could sleep for a week.\"", biz.name));
+                }
+                if j.manager && biz.distress_days > 3 {
+                    opts.push(format!("{an}: \"Takings are down at {}. I'm worried, honestly.\"", biz.name));
+                }
+                if cb.job.is_none() && !cb.retired && (biz.employees.len() as u32) < biz.target_staff {
+                    opts.push(format!("{an}: \"{bn}, we're hiring at {}. You should put your name down.\"", biz.name));
+                }
+            } else if !ca.retired && ca.days_unemployed > 2 {
+                opts.push(format!("{an}: \"Still looking for work. The board at Town Hall is thin.\""));
+            } else if ca.retired {
+                opts.push(format!("{an}: \"Retirement suits me, {bn}. I've read more books this season than in ten years.\""));
+            }
+            // Money worries and dreams
+            if ca.stress > 0.55 {
+                opts.push(format!("{an}: \"Rent's due again and I'm short. Don't tell anyone.\""));
+            }
+            if ca.has_goal(GoalKind::OpenBusiness) {
+                opts.push(format!("{an}: \"One day I'm opening my own place. I've been saving for it.\""));
+            }
+            if let Some(p) = ca.partner() {
+                if p != b {
+                    opts.push(format!("{an}: \"{} says hello, by the way.\"", w.citizens[p as usize].first_name));
+                }
+            }
+            // Places they genuinely like, or the place they're in
+            if let Some(pl) = place {
+                if ca.venue_pref.get(&pl.id).copied().unwrap_or(0.0) > 0.3 {
+                    opts.push(format!("{an}: \"I always end up at {}. Can't help it.\"", pl.name));
+                }
+                match pl.kind {
+                    BuildingKind::Park => opts.push(format!("{an}: \"The pond's lovely this time of day.\"")),
+                    BuildingKind::Bar => opts.push(format!("{an}: \"One more round, {bn}? My treat.\"")),
+                    BuildingKind::Cafe | BuildingKind::Bakery => {
+                        opts.push(format!("{an}: \"Have you tried the pastries here? Dangerous.\""))
+                    }
+                    BuildingKind::Bookstore => opts.push(format!("{an}: \"I came in for one book. I'm leaving with four.\"")),
+                    _ => {}
+                }
+            }
+            // A rival on their mind
+            if let Some((z, _)) = ca.relations.iter().find(|(z, r)| r.is_rival() && **z != b) {
+                opts.push(format!("{an}: \"Don't get me started on {}.\"", w.citizens[*z as usize].first_name));
+            }
+            // A memory they share
+            if let Some(m) = ca.memories.iter().rev().find(|m| {
+                m.participants.contains(&b)
+                    && m.valence > 0.2
+                    && matches!(m.kind, MemoryKind::FirstMeeting | MemoryKind::MeetupKept | MemoryKind::DeepTalk | MemoryKind::WasHelped)
+            }) {
+                let line = match m.kind {
+                    MemoryKind::FirstMeeting => format!("{an}: \"Funny, I still remember the day we met, {bn}.\""),
+                    MemoryKind::WasHelped => format!("{an}: \"I never thanked you properly for helping me out, {bn}.\""),
+                    _ => format!("{an}: \"We should do that again soon, {bn}.\""),
+                };
+                opts.push(line);
+            }
+            // Real news from the last few days
+            let recent: Vec<&crate::model::Event> = w
                 .recent_events
                 .iter()
                 .rev()
-                .find(|e| matches!(e.kind, EventKind::BusinessOpened | EventKind::BusinessClosed | EventKind::Romance))
-            {
-                opts.push(format!("{an}: \"Did you hear? {}\"", ev.text));
+                .take(120)
+                .filter(|e| now.saturating_sub(e.tick) < 3 * TICKS_PER_DAY)
+                .filter(|e| {
+                    matches!(
+                        e.kind,
+                        EventKind::BusinessOpened
+                            | EventKind::BusinessClosed
+                            | EventKind::Romance
+                            | EventKind::Arrival
+                            | EventKind::Evicted
+                            | EventKind::Rivalry
+                    )
+                })
+                .filter(|e| !e.actors.contains(&a) && !e.actors.contains(&b))
+                .collect();
+            if !recent.is_empty() {
+                let e = recent[w.rng.usize(recent.len())];
+                opts.push(format!("{an}: \"Did you hear? {}\"", e.text));
             }
-            if let Some(bd) = building {
-                opts.push(format!("{an}: \"I always end up at {}. Can't help it.\"", w.buildings[bd as usize].name));
-            }
-            ("friendly", pick(&opts))
+            let i = w.rng.usize(opts.len());
+            ("friendly", opts.swap_remove(i))
         }
         Outcome::Deep => {
-            let opts = vec![
-                format!(
-                    "{an} confided in {bn} about {}.",
-                    if ca.stress > 0.5 {
-                        "money worries"
-                    } else if ca.goals.iter().any(|g| g.kind == GoalKind::OpenBusiness) {
-                        "dreams of opening a shop"
-                    } else {
-                        "where life is heading"
-                    }
-                ),
-                format!("{an} and {bn} talked for hours about family and old friends."),
-                format!("{an}: \"I've never told anyone this, {bn}, but...\""),
-            ];
-            ("deep", pick(&opts))
+            let worry = ca
+                .memories
+                .iter()
+                .filter(|m| m.valence < -0.4 && m.salience > 0.5 && !m.participants.contains(&b))
+                .max_by(|x, y| x.strength(now).partial_cmp(&y.strength(now)).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|m| {
+                    let mut c = m.summary.chars();
+                    c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                });
+            if let Some(wy) = worry {
+                opts.push(format!("{an} opened up to {bn} about something that still stings: {wy}."));
+            }
+            if ca.stress > 0.5 {
+                opts.push(format!("{an} confided in {bn} about money worries."));
+            }
+            if ca.has_goal(GoalKind::OpenBusiness) {
+                opts.push(format!("{an} told {bn} about their dream of opening a shop."));
+            }
+            if ca.has_goal(GoalKind::FindPartner) {
+                opts.push(format!("{an} admitted to {bn} that they'd like to meet someone."));
+            }
+            opts.push(format!("{an} and {bn} talked for hours about family and old friends."));
+            opts.push(format!("{an}: \"I've never told anyone this, {bn}, but...\""));
+            let i = w.rng.usize(opts.len());
+            ("deep", opts.swap_remove(i))
         }
         Outcome::Argument => {
-            let opts = vec![
-                format!("{an}: \"You always do this, {bn}!\""),
-                format!("{bn}: \"I don't have to listen to this, {an}.\""),
-                format!("{an} and {bn} raised their voices; heads turned."),
-            ];
-            ("heated", pick(&opts))
+            let t = topic.unwrap_or("nothing in particular");
+            opts.push(format!("{an}: \"This is about {t} again, isn't it, {bn}?\""));
+            opts.push(format!("{bn}: \"I don't have to listen to this, {an}.\""));
+            opts.push(format!("{an} and {bn} raised their voices over {t}; heads turned."));
+            if ca.relations.get(&b).map(|r| r.arguments >= 3).unwrap_or(false) {
+                opts.push(format!("{an}: \"Every single time, {bn}. Every time.\""));
+            }
+            let i = w.rng.usize(opts.len());
+            ("heated", opts.swap_remove(i))
         }
         Outcome::Help => ("kind", format!("{an} pressed some money into {bn}'s hand. \"Pay me back whenever.\"")),
         Outcome::Flirt => {
-            let opts = vec![
-                format!("{an} made {bn} laugh, and neither looked away for a moment."),
-                format!("{an}: \"Same time tomorrow, {bn}?\""),
-            ];
-            ("warm", pick(&opts))
+            opts.push(format!("{an} made {bn} laugh, and neither looked away for a moment."));
+            opts.push(format!("{an}: \"Same time tomorrow, {bn}?\""));
+            if let Some(pl) = place {
+                opts.push(format!("{an} and {bn} lingered at {} long after they meant to leave.", pl.name));
+            }
+            let i = w.rng.usize(opts.len());
+            ("warm", opts.swap_remove(i))
         }
     }
 }
