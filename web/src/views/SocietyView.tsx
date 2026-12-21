@@ -81,7 +81,7 @@ export default function SocietyView() {
   useEffect(() => {
     const c = canvasRef.current;
     if (!c || !graph) return;
-    const g = c.getContext('2d')!;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let W = 0;
     let H = 0;

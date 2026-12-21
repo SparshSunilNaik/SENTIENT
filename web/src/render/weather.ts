@@ -1,4 +1,5 @@
 // Screen-space weather effects: rain, storm, snow, fog and drifting cloud shade.
+import { makeCanvas } from './sprites';
 
 interface Drop {
   x: number;
@@ -25,19 +26,22 @@ export class WeatherFx {
 
   private fog(): HTMLCanvasElement {
     if (this.fogTex) return this.fogTex;
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
+    const c = makeCanvas(512, 256);
     const g = c.getContext('2d')!;
     for (let i = 0; i < 26; i++) {
       const x = Math.random() * 512;
       const y = Math.random() * 256;
       const r = 40 + Math.random() * 90;
-      const grad = g.createRadialGradient(x, y, 0, x, y, r);
-      grad.addColorStop(0, 'rgba(225,230,236,0.42)');
-      grad.addColorStop(1, 'rgba(225,230,236,0)');
-      g.fillStyle = grad;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
+      // Draw each blob at its wrapped positions too, so the tiled texture has no seams.
+      for (const ox of [-512, 0, 512]) {
+        for (const oy of [-256, 0, 256]) {
+          const grad = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          grad.addColorStop(0, 'rgba(225,230,236,0.34)');
+          grad.addColorStop(1, 'rgba(225,230,236,0)');
+          g.fillStyle = grad;
+          g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+        }
+      }
     }
     this.fogTex = c;
     return c;
@@ -109,7 +113,7 @@ export class WeatherFx {
       this.fogPhase += t * 10;
       const tex = this.fog();
       g.save();
-      g.globalAlpha = night > 0.5 ? 0.45 : 0.75;
+      g.globalAlpha = night > 0.5 ? 0.35 : 0.6;
       const off = this.fogPhase % 512;
       for (let x = -off; x < w; x += 512) for (let y = 0; y < h; y += 256) g.drawImage(tex, x, y);
       g.restore();

@@ -5,7 +5,7 @@ import { FLAG_HIDDEN, FLAG_TALKING, FLAG_TRAVEL, type BuildingInfo, type WorldSt
 import type { LiveFeed } from '../live';
 import { Ground } from './ground';
 import { hash, iso, pointInPoly, unIso } from './iso';
-import { buildingHull, buildingSprite, decorSprite, personSprites, type PersonSprites, type Sprite } from './sprites';
+import { buildingHull, buildingSprite, canvasSelfCheck, decorSprite, makeCanvas, personSprites, type PersonSprites, type Sprite } from './sprites';
 import { WeatherFx } from './weather';
 
 export type Quality = 'high' | 'balanced' | 'low';
@@ -37,6 +37,7 @@ const QUALITY: Record<Quality, { fps: number; dpr: number; particles: boolean }>
 
 export class CityRenderer {
   cam: Camera = { x: 0, y: 0, zoom: 1 };
+  selfCheck: { ok: boolean; detail: string } = { ok: true, detail: '' };
   quality: Quality = 'high';
   selection: Selection = null;
   hover: Selection = null;
@@ -72,7 +73,10 @@ export class CityRenderer {
     private canvas: HTMLCanvasElement,
     private feed: LiveFeed,
   ) {
-    this.g = canvas.getContext('2d', { alpha: false })!;
+    // CPU-backed even for the visible canvas: no dependence on GPU acceleration.
+    this.g = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
+    this.selfCheck = canvasSelfCheck();
+    (window as any).__renderCheck = this.selfCheck;
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(canvas);
     this.bindInput();
@@ -457,8 +461,7 @@ export class CityRenderer {
 
   private glowSprite(): HTMLCanvasElement {
     if (this.lampGlow) return this.lampGlow;
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
+    const c = makeCanvas(64, 64);
     const g = c.getContext('2d')!;
     const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     grad.addColorStop(0, 'rgba(255,214,140,0.85)');

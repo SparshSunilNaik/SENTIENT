@@ -7,6 +7,7 @@ export default function Portrait({ look, mood = 0, size = 72 }: { look: Look; mo
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
+    c.getContext('2d', { willReadFrequently: true });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     c.width = size * dpr;
     c.height = size * dpr;

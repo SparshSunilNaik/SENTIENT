@@ -19,11 +19,35 @@ export interface Sprite {
 
 const NIGHT_TINT = 'rgba(14,22,48,0.62)';
 
+/**
+ * Create an offscreen canvas backed by CPU memory. `willReadFrequently` tells the browser
+ * not to place it on the GPU, so the city renders identically on machines whose graphics
+ * acceleration is missing or broken (the target laptop's discrete GPU is unreliable).
+ */
 export function makeCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.ceil(w));
   c.height = Math.max(1, Math.ceil(h));
+  c.getContext('2d', { willReadFrequently: true });
   return c;
+}
+
+/** Draw a known shape into a software canvas and verify the pixels actually landed. */
+export function canvasSelfCheck(): { ok: boolean; detail: string } {
+  try {
+    const a = makeCanvas(8, 8);
+    const g = a.getContext('2d')!;
+    g.fillStyle = '#ff8800';
+    g.fillRect(0, 0, 8, 8);
+    const b = makeCanvas(8, 8);
+    const h = b.getContext('2d')!;
+    h.drawImage(a, 0, 0);
+    const d = h.getImageData(4, 4, 1, 1).data;
+    const ok = d[3] === 255 && d[0] > 200;
+    return { ok, detail: ok ? 'software canvas OK' : `unexpected pixel ${Array.from(d).join(',')}` };
+  } catch (e) {
+    return { ok: false, detail: String(e) };
+  }
 }
 
 function nightOf(day: HTMLCanvasElement, tint = NIGHT_TINT): HTMLCanvasElement {

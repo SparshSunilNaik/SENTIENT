@@ -110,6 +110,7 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
   useEffect(
     () =>
       live.onEvent((e) => {
+        if (e.importance < 45 || e.kind === 'Argument') return;
         setToasts((t) => [...t.slice(-3), e]);
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== e.id)), 7000);
       }),
@@ -165,8 +166,8 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
       <>
         <b>{b?.name}</b>
         <span>
-          {b?.label}
-          {occ > 0 ? `, ${occ} inside` : ''}
+          {b && b.label !== b.name ? b.label : ''}
+          {occ > 0 ? `${b && b.label !== b.name ? ', ' : ''}${occ} inside` : ''}
         </span>
       </>
     );
@@ -182,6 +183,11 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
         </div>
       )}
       {perf && <div className="perf">{perfText || 'Measuring…'}</div>}
+      {rendererRef.current && !rendererRef.current.selfCheck.ok && (
+        <div className="toasts">
+          <div className="toast">The browser is not drawing canvases correctly ({rendererRef.current.selfCheck.detail}). Start SENTIENT with run-sentient.cmd, which opens a window with graphics acceleration turned off.</div>
+        </div>
+      )}
       <div className="toasts" aria-live="polite">
         {toasts.map((e) => (
           <div

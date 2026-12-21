@@ -1,13 +1,13 @@
 @echo off
-rem SENTIENT launcher: starts the local simulation server and opens the town in your browser.
-rem Everything stays on this computer (127.0.0.1). Close this window or press Ctrl+C to save and quit.
+rem SENTIENT launcher: starts the local simulation server and opens the town in its own window.
+rem Everything stays on this computer (127.0.0.1). Press Ctrl+C here, or close this window, to save and quit.
 title SENTIENT
 cd /d "%~dp0"
 set PORT=7878
 powershell -NoProfile -Command "try { Invoke-RestMethod -TimeoutSec 2 http://127.0.0.1:%PORT%/api/health | Out-Null; exit 0 } catch { exit 1 }"
 if %errorlevel%==0 (
-  echo SENTIENT is already running. Opening it in your browser.
-  start "" http://127.0.0.1:%PORT%/
+  echo SENTIENT is already running. Opening it.
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-sentient.ps1" -Port %PORT%
   exit /b 0
 )
 if not exist "%~dp0app\sentient.exe" (
@@ -15,7 +15,8 @@ if not exist "%~dp0app\sentient.exe" (
   pause
   exit /b 1
 )
-echo Starting SENTIENT. Your town will open in the browser in a moment.
+echo Starting SENTIENT. Your town will open in its own window in a moment.
 echo Keep this window open while you watch. Press Ctrl+C here to save and quit.
-"%~dp0app\sentient.exe" serve --data "%~dp0data" --port %PORT% --open %*
+start "" /b powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0open-sentient.ps1" -Port %PORT%
+"%~dp0app\sentient.exe" serve --data "%~dp0data" --port %PORT% %*
 if errorlevel 1 pause

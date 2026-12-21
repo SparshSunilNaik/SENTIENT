@@ -12,3 +12,4 @@
 /scratch
 /release
 *.tsbuildinfo
+/browser-profile
