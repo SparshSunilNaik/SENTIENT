@@ -42,6 +42,32 @@ for (const v of ['residents', 'society', 'economy', 'chronicle', 'lab']) {
   await page.waitForTimeout(v === 'society' ? 3500 : 1800);
   await stamp(v);
 }
+if (process.argv.includes('--atmosphere')) {
+  // Night: run the clock forward to late evening, then pause and photograph.
+  await page.goto(base + '/#/world');
+  await page.waitForTimeout(1500);
+  await api('/api/control', { action: 'speed', speed: 4 });
+  await page.waitForFunction(() => window.__frame && window.__frame.clock.hour >= 21, null, { timeout: 120000 });
+  await api('/api/control', { action: 'pause' });
+  await page.waitForTimeout(1500);
+  await stamp('world-night');
+  await page.mouse.move(800, 470);
+  for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(80); }
+  await page.waitForTimeout(1000);
+  await stamp('world-night-closeup');
+  // Rain (God Mode weather, then released back to nature).
+  await api('/api/mode', { mode: 'God' });
+  await api('/api/intervene', { type: 'set_weather', weather: 'Rain' });
+  await api('/api/control', { action: 'speed', speed: 3 });
+  await page.waitForFunction(() => window.__frame && window.__frame.clock.hour >= 8 && window.__frame.clock.hour < 12, null, { timeout: 120000 });
+  await api('/api/control', { action: 'speed', speed: 1 });
+  await page.waitForTimeout(2500);
+  await stamp('world-rain');
+  await api('/api/intervene', { type: 'set_weather', weather: null });
+  await api('/api/mode', { mode: 'Observer' });
+  const st = await page.evaluate(() => window.__renderer.stats);
+  console.log('render stats while moving', JSON.stringify(st));
+}
 await page.goto(base + '/#/world');
 await page.waitForTimeout(1500);
 console.log('errors', JSON.stringify(errors));
