@@ -63,7 +63,7 @@ fn main() {
     }
     println!("stood-up events (recent window): {stood}, kept-memories: {kept}");
     let mut v: Vec<_> = reasons.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.sort_by_key(|x| std::cmp::Reverse(x.1));
     for (k, n) in v.iter().take(15) {
         println!("{n:5}  {k}");
     }
