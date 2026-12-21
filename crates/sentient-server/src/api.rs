@@ -83,6 +83,11 @@ struct LabelBody {
 }
 
 #[derive(Deserialize)]
+struct AskBody {
+    question: String,
+}
+
+#[derive(Deserialize)]
 struct NewWorldBody {
     name: String,
     seed: Option<String>,
@@ -101,6 +106,12 @@ pub fn router(state: AppState) -> Router {
             get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Citizens(q.get("q").cloned()))),
         )
         .route("/api/citizen/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Citizen(id))))
+        .route(
+            "/api/citizen/{id}/ask",
+            post(|State(s): State<AppState>, Path(id): Path<u32>, Json(b): Json<AskBody>| {
+                go(s, Request::Interview { citizen: id, question: b.question })
+            }),
+        )
         .route("/api/building/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Building(id))))
         .route("/api/economy", get(|State(s): State<AppState>| go(s, Request::Economy)))
         .route(

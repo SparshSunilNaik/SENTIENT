@@ -2,6 +2,7 @@
 
 mod api;
 mod engine;
+mod llm;
 mod log;
 mod store;
 mod sysinfo;

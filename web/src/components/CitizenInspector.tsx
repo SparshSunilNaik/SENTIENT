@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { get, money, type Look } from '../api';
+import { get, money, post, type Look } from '../api';
 import { go } from '../route';
 import { Meter } from './charts';
 import Portrait from './Portrait';
@@ -350,9 +350,51 @@ function PeopleTab({ c }: { c: CitizenDetail }) {
   );
 }
 
+function Ask({ c }: { c: CitizenDetail }) {
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ans, setAns] = useState<{ answer: string; source: string; note?: string; q: string } | null>(null);
+  const ask = async (question: string) => {
+    if (!question.trim()) return;
+    setBusy(true);
+    try {
+      const r = await post<{ answer: string; source: string; note?: string }>(`/api/citizen/${c.id}/ask`, { question });
+      setAns({ ...r, q: question });
+    } catch (e) {
+      setAns({ answer: (e as Error).message, source: 'error', q: question });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <h3 style={{ marginTop: 0 }}>Ask {c.first} a question</h3>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+        {['How are you?', 'How is work?', 'Who are your friends?', "What's on your mind?", 'What do you want?'].map((s) => (
+          <button key={s} className="chip" disabled={busy || !c.active} onClick={() => ask(s)}>{s}</button>
+        ))}
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); ask(q); }} style={{ display: 'flex', gap: 6 }}>
+        <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Or type your own question" style={{ flex: 1 }} aria-label={`Question for ${c.first}`} disabled={!c.active} />
+        <button className="btn" disabled={busy || !q.trim() || !c.active}>{busy ? 'Asking…' : 'Ask'}</button>
+      </form>
+      {ans && (
+        <div className="decision" style={{ marginTop: 10 }}>
+          <div className="faint" style={{ fontSize: 12 }}>You asked: {ans.q}</div>
+          <p style={{ fontFamily: 'var(--font-paper)', margin: '6px 0', lineHeight: 1.55 }}>“{ans.answer}”</p>
+          <div className="faint" style={{ fontSize: 11.5 }}>
+            {ans.source === 'offline' ? 'Written from their recorded state, offline.' : ans.source.startsWith('language model') ? `Phrased by a local ${ans.source}, using only their recorded state.` : ans.source}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LifeTab({ c }: { c: CitizenDetail }) {
   return (
     <div>
+      <Ask c={c} />
       {c.biography.map((p, i) => (
         <p key={i} style={{ fontFamily: 'var(--font-paper)', lineHeight: 1.6, margin: '0 0 10px' }}>
           {p}

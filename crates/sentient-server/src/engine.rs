@@ -84,6 +84,10 @@ pub enum Request {
         bytes: Vec<u8>,
         name: String,
     },
+    Interview {
+        citizen: u32,
+        question: String,
+    },
     Shutdown,
 }
 
@@ -110,6 +114,7 @@ pub struct Engine {
     events_written: u64,
     started: Instant,
     recovery_notes: Vec<String>,
+    llm: std::sync::Arc<std::sync::Mutex<crate::llm::Llm>>,
 }
 
 pub fn worlds_dir(data: &Path) -> PathBuf {
@@ -202,6 +207,7 @@ impl Engine {
         };
         let day = world.day();
         let tick = world.tick;
+        let data_dir_for_llm = data_dir.clone();
         let mut e = Engine {
             data_dir,
             world_name: name,
@@ -224,6 +230,7 @@ impl Engine {
             events_written: 0,
             started: Instant::now(),
             recovery_notes: notes,
+            llm: std::sync::Arc::new(std::sync::Mutex::new(crate::llm::Llm::load(&data_dir_for_llm))),
         };
         e.world.rebuild_occupancy();
         Ok(e)
@@ -412,7 +419,31 @@ impl Engine {
                 o.insert("recovery".into(), json!(self.recovery_notes));
                 Self::ok(v)
             }
-            Request::Citizen(id) => views::citizen_detail(w, id).map(Reply::Json).ok_or_else(|| "no such citizen".to_string()),
+            Request::Citizen(id) => match views::citizen_detail(w, id) {
+                Some(mut v) => {
+                    // The full life timeline comes from the database, which outlives the in-memory event window.
+                    self.flush_events();
+                    let mut tl = self.store.query_events(None, None, 20, Some(id), None, None, 200);
+                    for e in tl.iter_mut() {
+                        let kind = e["kind"].as_str().unwrap_or("").to_string();
+                        let label = kind.chars().fold(String::new(), |mut acc, ch| {
+                            if ch.is_uppercase() && !acc.is_empty() {
+                                acc.push(' ');
+                                acc.extend(ch.to_lowercase());
+                            } else {
+                                acc.push(ch);
+                            }
+                            acc
+                        });
+                        e["label"] = json!(label);
+                    }
+                    if !tl.is_empty() {
+                        v["timeline"] = json!(tl);
+                    }
+                    Ok(Reply::Json(v))
+                }
+                None => Err("no such citizen".to_string()),
+            },
             Request::Citizens(q) => {
                 let q = q.map(|s| s.to_lowercase()).unwrap_or_default();
                 let list: Vec<Value> = w
@@ -453,7 +484,7 @@ impl Engine {
                 "uptimeSec": self.started.elapsed().as_secs(), "db": self.store.counts(), "wsClients": self.frames.receiver_count(),
                 "pathCache": w.map.cache_stats(),
                 "memoryMB": crate::sysinfo::process_memory().map(|m| (m.0 as f64 / 1048576.0 * 10.0).round() / 10.0), "snapshotBytes": w.to_json().len(), "world": self.world_name,
-                "llm": {"enabled": false, "tokensUsed": 0, "note": "SENTIENT runs entirely offline; no model adapters are enabled."},
+                "llm": self.llm.lock().map(|l| l.status()).unwrap_or(json!({"enabled": false})),
             })),
             Request::Pause(p) => {
                 self.paused = p;
@@ -508,6 +539,41 @@ impl Engine {
                 Ok(Reply::Bytes(bytes, name))
             }
             Request::Import { bytes, name } => self.import(&bytes, &name).map(Reply::Json),
+            Request::Interview { citizen, question } => {
+                if w.citizens.get(citizen as usize).is_none() {
+                    Err("no such citizen".into())
+                } else {
+                    let question: String = question.chars().take(300).collect();
+                    let offline = sentient_core::interview::offline_answer(w, citizen, &question);
+                    let facts = sentient_core::interview::facts(w, citizen);
+                    let prompt = sentient_core::interview::prompt(w, citizen, &question);
+                    let key = format!("{}:{}:{}:{}", self.world_name, citizen, w.tick / 60, question.to_lowercase());
+                    let llm = self.llm.clone();
+                    let mut l = llm.lock().unwrap();
+                    if let Some(hit) = l.cached(&key) {
+                        Ok(Reply::Json(json!({"answer": hit, "source": "language model (cached)", "facts": facts})))
+                    } else {
+                        match l.permit("interview") {
+                            Err(reason) => Ok(Reply::Json(json!({"answer": offline, "source": "offline", "note": reason, "facts": facts}))),
+                            Ok(()) => {
+                                let cfg = l.config.clone();
+                                drop(l);
+                                // Call the model off the simulation thread; fall back to the offline answer.
+                                std::thread::spawn(move || {
+                                    let r = crate::llm::generate(&cfg, &prompt);
+                                    llm.lock().unwrap().record(key, &r);
+                                    let v = match r {
+                                        Ok((text, _, _)) => json!({"answer": text, "source": format!("language model ({})", cfg.model), "facts": facts}),
+                                        Err(e) => json!({"answer": offline, "source": "offline", "note": format!("model unavailable: {e}"), "facts": facts}),
+                                    };
+                                    let _ = reply.send(Ok(Reply::Json(v)));
+                                });
+                                return None;
+                            }
+                        }
+                    }
+                }
+            }
             Request::Shutdown => unreachable!(),
         };
         let _ = reply.send(result);

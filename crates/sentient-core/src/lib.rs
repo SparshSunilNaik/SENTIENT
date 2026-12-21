@@ -9,6 +9,7 @@ pub mod chronicle;
 pub mod control;
 pub mod daily;
 pub mod economy;
+pub mod interview;
 pub mod invariants;
 pub mod map;
 pub mod memory;

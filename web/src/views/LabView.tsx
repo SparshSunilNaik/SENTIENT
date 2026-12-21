@@ -225,7 +225,11 @@ export default function LabView() {
               <dt>Database</dt><dd>{(metrics.db.bytes / 1e6).toFixed(1)} MB, {metrics.db.events.toLocaleString()} events, {metrics.db.snapshots} saves</dd>
               <dt>Last save</dt><dd>{metrics.lastSaveMs.toFixed(0)} ms</dd>
               <dt>Last load</dt><dd>{metrics.lastLoadMs.toFixed(0)} ms</dd>
-              <dt>Language models</dt><dd>Off. {metrics.llm.tokensUsed} tokens used. The town runs entirely offline.</dd>
+              <dt>Language models</dt>
+              <dd>
+                {metrics.llm.enabled ? `On (${metrics.llm.model || 'no model set'}), ${metrics.llm.callsToday} of ${metrics.llm.dailyLimit} calls today` : 'Off'}.{' '}
+                {metrics.llm.tokensUsed ?? 0} tokens used in total. The town never needs a model; it is optional for “Ask a resident” and is set in data\llm.json.
+              </dd>
               <dt>Uptime</dt><dd>{Math.floor(metrics.uptimeSec / 60)} min</dd>
             </dl>
           )}
