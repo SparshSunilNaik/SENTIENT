@@ -24,7 +24,7 @@ if ($running) {
   Start-Sleep -Seconds 3
 }
 Copy-Item -Force target\release\sentient.exe (Join-Path $root 'app\sentient.exe')
-foreach ($f in 'run-sentient.cmd', 'stop-sentient.cmd', 'update-sentient.cmd', 'open-sentient.ps1') {
+foreach ($f in 'run-sentient.cmd', 'stop-sentient.cmd', 'update-sentient.cmd', 'open-sentient.ps1', 'create-shortcut.ps1') {
   Copy-Item -Force (Join-Path $src "scripts\windows\$f") (Join-Path $root $f)
 }
 Write-Host "SENTIENT built and installed to $root\app. Start it with $root\run-sentient.cmd"

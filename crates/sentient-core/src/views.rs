@@ -588,10 +588,18 @@ pub fn community(w: &World) -> Value {
     }
     let mut stories: Vec<(u64, usize, EventId)> = reach.into_iter().filter_map(|(k, (n, e))| e.map(|e| (k, n, e))).collect();
     stories.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
+    // Variety: at most two stories of any one kind (crowds gather every day).
+    let mut per_kind: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let stories: Vec<Value> = stories
         .into_iter()
-        .take(15)
-        .filter_map(|(k, n, e)| w.event(e).map(|ev| json!({"key": k.to_string(), "reach": n, "event": event_json(ev)})))
+        .filter_map(|(k, n, e)| w.event(e).map(|ev| (k, n, ev)))
+        .filter(|(_, _, ev)| {
+            let c = per_kind.entry(format!("{:?}", ev.kind)).or_default();
+            *c += 1;
+            *c <= 2
+        })
+        .take(12)
+        .map(|(k, n, ev)| json!({"key": k.to_string(), "reach": n, "event": event_json(ev)}))
         .collect();
     json!({"clubs": clubs, "rumours": rumours, "stories": stories})
 }

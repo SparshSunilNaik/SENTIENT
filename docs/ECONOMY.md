@@ -43,3 +43,11 @@ Rent multiplier, wage level, income tax, unemployment benefit, pension, wholesal
 Across several seeds and 60–224 virtual days: shops failing and new ones opening, layoffs, evictions and relocations, wage rises at understaffed businesses, rising stress under a tripled rent (test `housing_pressure_causes_arrears_and_moves`), and re-employment of laid-off workers through the job board (test `business_closure_affects_workers`). Over four virtual years savings rise slowly and the wealth Gini settles around 0.4.
 
 These are properties of a toy model, not predictions about real economies.
+
+## v0.9.5 additions
+- **Home ownership.** Residents can buy their home from the treasury (price about 380 days of rent for a house, 320 for a flat). Owners pay 12% upkeep to the outside world instead of rent.
+- **Order of payments.** Pensions and benefits are paid before rent. Previously rent came first, which evicted hundreds of single retirees in long runs; there have been zero evictions in 20- and 40-year runs since.
+- **Affordable moves.** Households move to homes they can sustain from income, and retirees can move in with family.
+- **Labour market.** Employment is reported as employed ÷ (employed + unemployed adults). Children are counted separately. Outside demand grows with spare labour, and sustained unemployment attracts outside investment.
+- **Business explanations.** Every business shows plain sentences computed from its books: profit over the last week, customer trend, dependence on visitors, wage share, competitors and prices, quality, staff shortages, distress and how long its cash will last.
+- **Employment shock** (God Mode): closes a chosen share (5–80%) of private businesses, largest employers first.

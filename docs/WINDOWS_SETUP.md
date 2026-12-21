@@ -7,14 +7,16 @@
 | Open it again if it's already running | Run `run-sentient.cmd` again; it detects the running server and just opens the window. Or browse to http://127.0.0.1:7878 |
 | Stop (saves first) | Press Ctrl+C in the console window, close the console window, or run `C:\SENTIENT\stop-sentient.cmd` |
 | Update to the latest version | Run `C:\SENTIENT\update-sentient.cmd` (pulls from GitHub and rebuilds; the town is saved first) |
-| Switch between towns | Laboratory → Worlds → Open |
+| Switch between towns | Laboratory → Worlds → Open (Eldercombe `demo`, Ashhaven `main`, Millhaven `heritage`) |
+| Desktop shortcut (optional) | `powershell -ExecutionPolicy Bypass -File C:\SENTIENT\create-shortcut.ps1` (add `-StartMenu` for a Start-menu entry too). Not created automatically |
+| Spectator mode and sound | Press V in the town view; sound is off until you turn it on in Settings (gear, top right) |
 
 Nothing is installed as a service and nothing starts with Windows.
 
 ## Layout
 ```
 C:\SENTIENT\
-  run-sentient.cmd  stop-sentient.cmd  update-sentient.cmd  open-sentient.ps1
+  run-sentient.cmd  stop-sentient.cmd  update-sentient.cmd  open-sentient.ps1  create-shortcut.ps1
   app\sentient.exe            the built application (UI embedded)
   data\                       your towns (worlds\*.db), logs, settings
   src\                        git checkout of https://github.com/SparshSunilNaik/SENTIENT

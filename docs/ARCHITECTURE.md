@@ -57,3 +57,20 @@ scripts/windows/          launcher, stop/update scripts, build and benchmark scr
 docs/                     documentation and real screenshots
 .github/workflows/ci.yml  CI: fmt, clippy, tests on Linux + Windows, web checks, Windows package
 ```
+
+## v0.9.5 modules
+| Module | Role |
+|---|---|
+| `lifecycle.rs` | Ageing, schooling, births, deaths, inheritance, leaving home |
+| `ambitions.rs` | Long-term plans, careers and promotions, job and home histories |
+| `info.rs` | Beliefs, news and rumour spread, settling rumours |
+| `community.rs` | Districts, clubs, neighbours |
+| `development.rs` | Construction, renovation, inward investment |
+| `lifestory.rs` | Chaptered life stories from records |
+| `scenarios.rs` | Reproducible scenario library |
+| `web/src/render/director.ts` | Spectator-mode camera director: picks shots from live events, crowds, building sites and residents' journeys |
+| `web/src/audio.ts` | Optional Web Audio soundscape (synthesised, off by default) |
+
+**Renderer caching.** Terrain, buildings and props are drawn into two cached layers, day and night (lit windows and lamp glow), which are cross-faded each frame by the light level. A layer is redrawn only when the world, zoom or window size changes, or the camera leaves the cached margin. The night layer is also redrawn, at most every 2.5 s, when windows switch on or off. During a smooth zoom the cache is scaled, then redrawn once the zoom settles. Season changes rebuild the artwork, rate-limited at high speeds.
+
+**HTTP hardening.** Every response carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Download names are sanitised.

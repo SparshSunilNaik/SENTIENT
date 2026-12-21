@@ -50,3 +50,10 @@ Refreshed daily: find a job, find a better job, build savings, open a business, 
 
 ## Ask a resident
 The *Life story* tab lets you ask a question. By default the answer is assembled offline from the resident's recorded facts. An optional local language model can phrase the answer instead; see [PERSISTENCE.md](PERSISTENCE.md#optional-language-model) for how it is limited.
+
+## Values, interests and ambitions (v0.9.5)
+- **Values** (family, wealth, status, community, security, adventure) sit alongside personality. They add named factors to decisions, such as "Values money" or "Family at home", so two residents in the same situation choose differently for visible reasons.
+- **Ambitions** are long-term plans chosen from values and circumstances: buy a home, build savings, open a business, earn a promotion, change career, start a family, make peace with someone, get back on their feet. Each has a reason, progress and a deadline, and is checked for feasibility against income before it is adopted (at most two at a time). Achieving or failing one leaves a memory and a recorded event.
+- **Careers.** Skills grow with shifts worked; promotions are weekly (titles and pay rise with level); residents can retrain and change field. Job and home histories are kept for life stories.
+- **Explanations.** Each decision stores a one-sentence summary ("Working at The Lantern Table, mostly because of duty and job satisfaction. Eating out was the runner-up, held back by price."), built only from the factors that actually scored, plus the top four options and their factors.
+- **Life stories** (`lifestory.rs`) are written in chapters (beginnings, working life, love and family, friends and rivals, homes, hopes and setbacks, today or the end of the story). Every sentence comes from stored state or recorded events, whose ids are attached.

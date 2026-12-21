@@ -37,3 +37,19 @@ Anything notable is recorded as an `Event` with an importance (0–100), the peo
 
 ## Invariants (`invariants.rs`, checked in tests)
 Unique ids; valid building, business, household and relation references; household membership consistency; building capacity; money conservation (citizens + businesses + treasury + external = constant); no negative money, cash, stock or pantry; finite, in-range needs, traits and relation values; bounded memories, relations, logs and events; no resident stuck in an activity for more than two days.
+
+## Generations (`lifecycle.rs`, v0.9.5)
+- **Ages and stages.** Children, teenagers, adults, retirees and elders. Children go to school from 6 (a School is built when a town has three or more school-age children), cannot work, and stay with family; at 18 they come of age with skills shaped by their school days.
+- **Births.** A couple living together may have a child when the household has room (at most six), at least $1,500 put by, no birth in the past year, and the family value pulls them that way. Children inherit a blend of their parents' personalities. The population cap is respected.
+- **Deaths.** Mortality is zero before 60 and rises with age (0.012 × e^((age−60)/8.5) a year, capped at 0.9). On death, savings pass to a partner, then children, then housemates, otherwise the town treasury. Mourners keep a bereavement memory; the Chronicle prints an obituary.
+- **Leaving home.** Grown children may move out when they can afford it.
+
+## Information (`info.rs`, v0.9.5)
+- **Beliefs.** Each resident remembers up to 20 things they know: news they witnessed, heard or read in *The Sentinel* (linked to recorded events), and rumours, which are guesses about other residents or businesses (someone is struggling, a secret romance, money trouble).
+- **Spread.** When people talk they may pass on what they know (45% a time, at most four people removed from the source). Juicy rumours travel further. Every hop is logged, so the UI can show exactly who told whom.
+- **Settling rumours.** Rumours are checked against what actually happens, such as a business closing or a romance becoming public. They are marked *confirmed* or *proved wrong*, and the Chronicle's rumour mill reports the outcome.
+
+## Community and town growth (`community.rs`, `development.rs`, v0.9.5)
+- **Districts.** The map is divided into named neighbourhoods (Old Town around the town hall).
+- **Clubs.** Residents with a shared interest found clubs that meet weekly at a venue; members invite friends; clubs fold after repeated poorly attended meetings. Neighbours chat over the fence in the evening.
+- **Construction.** The treasury funds new houses and apartment blocks after sustained housing pressure, a school when children need one, shopfronts for would-be founders, and outside investment (an office or workshop) after a long spell of high unemployment. Building sites are visible for several days. Buildings are renovated over time.

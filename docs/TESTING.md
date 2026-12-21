@@ -3,23 +3,26 @@
 ## Commands
 ```
 cargo test --release                      # all Rust tests (core + server)
+cargo run --release --example generations -- 100 40 3   # 40-year multi-generation run with yearly invariant checks
 cargo clippy --all-targets --release -- -D warnings
 cargo fmt --all -- --check
 cd web && npm run typecheck && npm run lint && npm test
 node web/e2e/run.mjs http://127.0.0.1:7878 [chrome|msedge]     # end-to-end against a running server
-node web/e2e/shots.mjs http://127.0.0.1:7878 OUTDIR [channel] [--atmosphere]
+node web/e2e/shots.mjs http://127.0.0.1:7878 OUTDIR [channel] [--atmosphere] [--extra]   # --atmosphere changes weather: use a test world
 node web/e2e/perf.mjs http://127.0.0.1:7878 [channel] [label]   # renderer cost
 sentient headless --seed 7 --population 60 --days 5            # invariants checked daily, exit code 3 on violation
 ```
 
-## Results at handover
+## Results at handover (v0.9.5)
 | Suite | Count | Mac | Windows laptop |
 |---|---|---|---|
-| Core unit tests (rng, time, map/A*, memory, interview) | 13 | pass | pass |
+| Core unit tests (rng, time, map/A*, memory, interview, scenarios, development) | 17 | pass | pass |
 | Core simulation tests (`tests/simulation.rs`) | 20 | pass | pass |
-| Server tests (store, LLM adapter, import trial-run, Host/Origin guard) | 11 | pass | pass |
+| Society and generations tests (`tests/society.rs`) | 12 | pass | pass |
+| Server tests (store, LLM adapter, import trial run, Host/Origin guard, remote-mode origin check, download names) | 13 | pass | pass |
 | Web unit tests (vitest) | 6 | pass | pass |
-| End-to-end browser checks (`e2e/run.mjs`) | 15 | pass (Chrome) | pass (Edge 159) |
+| End-to-end browser checks (`e2e/run.mjs`) | 23 | pass (Chrome) | pass (Edge, against a migrated copy of Eldercombe) |
+| Lint and format (`clippy -D warnings`, `fmt --check`, `eslint`, `tsc`) | | clean | |
 
 CI (GitHub Actions) runs format, clippy, all Rust tests and a headless smoke run on Ubuntu and Windows, the web checks, and builds a Windows binary with the UI embedded.
 
@@ -39,11 +42,21 @@ CI (GitHub Actions) runs format, clippy, all Rust tests and a headless smoke run
 - Modes gate interventions; interventions are logged; parameters are clamped; unknown keys rejected.
 - Money is conserved through economic shocks and God Mode grants.
 
+## What the society tests cover (v0.9.5)
+- Values change behaviour: wealth-minded residents save more and eat out less than community-minded ones in the same town.
+- Births respect the population cap and household limits. Children start school, come of age at 18 with skills, and can die of old age. Inheritance goes to the right heirs.
+- Home purchases, weekly promotions, and news that reaches some residents but not all.
+- Rumours are confirmed or disproved against what actually happens.
+- Clubs form, meet and record attendance. Estranged residents reconcile.
+- A v0.9.0 (schema 1) save migrates: values, interests and family links are derived, and logs are trimmed.
+- A ten-year run produces several generations with invariants intact.
+- Every scenario builds a valid, reproducible world. The two Butterfly worlds differ by exactly one intervention.
+
 ## Server tests
-Import trial-run rejects tampered worlds; only local Host/Origin values are accepted. Snapshot round trip; recovery skips a corrupted newest snapshot; automatic snapshot pruning keeps manual saves; events persist, filter by resident and truncate on restore; reopening doesn't run destructive migrations. LLM adapter: disabled by default, eligibility, daily limit, token accounting and cache; talks to a mock Ollama-compatible endpoint (including chunked responses split inside multi-byte characters); fails gracefully for unreachable or https endpoints.
+Import trial run rejects tampered worlds, including crafted clubs and news-log entries that point at residents who don't exist. Only local Host/Origin values are accepted, and in `--allow-remote` mode a browser Origin must still match the server's own address. Download names are sanitised so they cannot break headers. Snapshot round trip; recovery skips a corrupted newest snapshot; automatic snapshot pruning keeps manual saves; events persist, filter by resident and truncate on restore; reopening doesn't run destructive migrations. LLM adapter: disabled by default, eligibility, daily limit, token accounting and cache; talks to a mock Ollama-compatible endpoint (including chunked responses split inside multi-byte characters); fails gracefully for unreachable or https endpoints.
 
 ## End-to-end checks
-Town renders on CPU canvases (self-check plus pixel sampling), Space pauses/resumes, number keys change speed, wheel zooms and drag pans, selecting a resident opens the inspector, decision explanations visible, asking a resident returns an answer, H hides the interface, resident search, an unknown resident shows a clear error, the society graph responds to clicks, economy indicators and business table, chronicle edition and archive search, saving from the Laboratory creates a snapshot, and no uncaught page errors.
+Town renders on CPU canvases (self-check plus pixel sampling), Space pauses/resumes, number keys change speed, wheel zooms and drag pans, selecting a resident opens the inspector, decision explanations visible, asking a resident returns an answer, the Mind tab shows plans, values and what they know, the life story is written in chapters, Happening now lists news, settings hold sound (off by default), spectator mode runs and exits with Escape, H hides the interface, resident search, an unknown resident shows a clear error, the society graph responds to clicks, economy indicators and business table, society clubs and rumours, chronicle edition (a citation opens its recorded event) and archive search, saving from the Laboratory creates a snapshot, the scenario library lists six scenarios, the welcome guide appears on first run and only once, and no uncaught page errors.
 
 ## Not covered automatically
 Interactive on-screen frame rate on the laptop's desktop; the optional language model against a real local model (only a mock endpoint is tested); the Edge `--disable-gpu` app window launched by `run-sentient.cmd` (needs the desktop session).

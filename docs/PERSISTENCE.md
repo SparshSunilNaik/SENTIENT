@@ -37,3 +37,10 @@ Snapshot-based, not frame-by-frame rewind. *Branch from now* or *Branch from her
 
 ## Optional language model
 `llm.json` is created with `"enabled": false`. When the owner enables it and names a model on a local Ollama-compatible endpoint (plain `http://` only), "Ask a resident" may phrase answers with it. Safeguards: per-feature eligibility (only `interview`), a daily call limit (40), a token cap per answer (220), a timeout (25 s), an answer cache, usage accounting (`llm-usage.json`, shown in the Laboratory), and a fallback to the offline answer on any failure. Prompts contain only recorded facts, and model output is display-only: it never changes the world. Nothing is downloaded and no paid API is called. With the adapter disabled the application behaves identically.
+
+## World schema 2 (v0.9.5)
+Every new field has a default, so v0.9.0 saves load unchanged. Values, interests and family links are derived deterministically on first load (`migrate_v2`), and decision logs are trimmed to the current limits. Eldercombe and Ashhaven were checked on copies before the live worlds were opened: both passed integrity and invariant checks, and Eldercombe ran on without violations.
+
+Imported worlds are validated more strictly. Clubs, the news log, rumours, beliefs, family links and job and home histories must refer to real residents, buildings and businesses. Size caps apply: at most 50,000 residents and 20,000 buildings, and per-resident history is capped. Every view, including community, news spread and life stories, is exercised in a trial run before an import is accepted.
+
+The Chronicle can export any edition as a standalone HTML page (`/api/chronicle/{day}/html`). It contains no scripts or outside resources and is served with a strict content security policy.

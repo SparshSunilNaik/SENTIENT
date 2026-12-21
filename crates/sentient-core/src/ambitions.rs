@@ -91,10 +91,10 @@ fn end(w: &mut World, cid: CitizenId, kind: AmbitionKind, status: AmbitionStatus
     }
     let (ek, imp, val, mk, text) = match status {
         AmbitionStatus::Achieved => {
-            (EventKind::AmbitionAchieved, 48, 0.85, MemoryKind::Achieved, format!("{name} achieved a long-held goal: {label}. {outcome}"))
+            (EventKind::AmbitionAchieved, 48, 0.85, MemoryKind::Achieved, format!("{name} managed to {label}: {outcome}"))
         }
         AmbitionStatus::Failed => {
-            (EventKind::AmbitionFailed, 40, -0.45, MemoryKind::Setback, format!("{name} had to give up on {label}: {outcome}"))
+            (EventKind::AmbitionFailed, 40, -0.45, MemoryKind::Setback, format!("{name} had to give up trying to {label}: {outcome}"))
         }
         _ => (EventKind::AmbitionAbandoned, 24, -0.1, MemoryKind::Setback, format!("{name} set aside the goal to {label}: {outcome}")),
     };
