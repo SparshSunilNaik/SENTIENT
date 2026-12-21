@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 //! SENTIENT simulation core: a deterministic, offline artificial society.
 //!
 //! The crate has no I/O. Everything here is pure, seeded and serializable so the

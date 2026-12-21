@@ -130,10 +130,7 @@ impl BizKind {
         matches!(self, BizKind::Office | BizKind::Workshop)
     }
     pub fn social_venue(self) -> bool {
-        matches!(
-            self,
-            BizKind::Cafe | BizKind::Restaurant | BizKind::Bar | BizKind::Park | BizKind::Bookstore
-        )
+        matches!(self, BizKind::Cafe | BizKind::Restaurant | BizKind::Bar | BizKind::Park | BizKind::Bookstore)
     }
     pub fn label(self) -> &'static str {
         self.building_kind().label()
@@ -300,12 +297,7 @@ impl Business {
         minute_of_day >= o && minute_of_day < c
     }
     pub fn recent_profit(&self, days: usize) -> Money {
-        self.history
-            .iter()
-            .rev()
-            .take(days)
-            .map(|d| d.revenue - d.wages - d.supplies)
-            .sum()
+        self.history.iter().rev().take(days).map(|d| d.revenue - d.wages - d.supplies).sum()
     }
 }
 
@@ -518,8 +510,7 @@ impl Memory {
     /// Current strength: salience decaying with age; salient and emotional memories last longer.
     pub fn strength(&self, now: u64) -> f32 {
         let age_days = (now.saturating_sub(self.tick)) as f32 / crate::time::TICKS_PER_DAY as f32;
-        let half_life = 2.0 + 30.0 * self.salience * (0.5 + 0.5 * self.valence.abs())
-            + 3.0 * self.recalls.min(10) as f32;
+        let half_life = 2.0 + 30.0 * self.salience * (0.5 + 0.5 * self.valence.abs()) + 3.0 * self.recalls.min(10) as f32;
         self.salience * 0.5f32.powf(age_days / half_life)
     }
 }
@@ -584,8 +575,7 @@ impl Relation {
         }
     }
     pub fn is_friend(&self) -> bool {
-        matches!(self.label(), "Friend" | "Close friend" | "Partner" | "Family")
-            && self.affinity > 0.2
+        matches!(self.label(), "Friend" | "Close friend" | "Partner" | "Family") && self.affinity > 0.2
     }
     pub fn is_rival(&self) -> bool {
         self.label() == "Rival"
@@ -736,10 +726,7 @@ impl Citizen {
         self.goals.iter().any(|g| g.kind == k)
     }
     pub fn partner(&self) -> Option<CitizenId> {
-        self.relations
-            .iter()
-            .find(|(_, r)| r.bond == Bond::Partner)
-            .map(|(id, _)| *id)
+        self.relations.iter().find(|(_, r)| r.bond == Bond::Partner).map(|(id, _)| *id)
     }
 }
 

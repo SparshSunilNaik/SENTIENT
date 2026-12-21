@@ -37,7 +37,14 @@ pub fn add_memory(w: &mut World, cid: CitizenId, mut m: Memory) {
     // that grows more salient, instead of crowding out everything else.
     let recurring = matches!(
         m.kind,
-        MemoryKind::Argument | MemoryKind::DeepTalk | MemoryKind::MeetupKept | MemoryKind::StoodUp | MemoryKind::Gossip | MemoryKind::GoodMeal | MemoryKind::BadService | MemoryKind::Gathering
+        MemoryKind::Argument
+            | MemoryKind::DeepTalk
+            | MemoryKind::MeetupKept
+            | MemoryKind::StoodUp
+            | MemoryKind::Gossip
+            | MemoryKind::GoodMeal
+            | MemoryKind::BadService
+            | MemoryKind::Gathering
     );
     let window = if recurring { 14 * crate::time::TICKS_PER_DAY } else { crate::time::TICKS_PER_DAY };
     if let Some(existing) = c.memories.iter_mut().rev().find(|e| {
@@ -71,32 +78,16 @@ pub fn add_memory(w: &mut World, cid: CitizenId, mut m: Memory) {
 
 /// Weighted emotional association a citizen has with a place.
 pub fn place_valence(c: &Citizen, building: BuildingId, now: u64) -> f32 {
-    c.memories
-        .iter()
-        .filter(|m| m.location == Some(building))
-        .map(|m| m.valence * m.strength(now))
-        .sum::<f32>()
-        .clamp(-1.5, 1.5)
+    c.memories.iter().filter(|m| m.location == Some(building)).map(|m| m.valence * m.strength(now)).sum::<f32>().clamp(-1.5, 1.5)
 }
 
 /// Weighted emotional association a citizen has with another person.
 pub fn person_valence(c: &Citizen, other: CitizenId, now: u64) -> f32 {
-    c.memories
-        .iter()
-        .filter(|m| m.participants.contains(&other))
-        .map(|m| m.valence * m.strength(now))
-        .sum::<f32>()
-        .clamp(-1.5, 1.5)
+    c.memories.iter().filter(|m| m.participants.contains(&other)).map(|m| m.valence * m.strength(now)).sum::<f32>().clamp(-1.5, 1.5)
 }
 
 /// Retrieve the most relevant memories for a query (participant and/or place).
-pub fn recall<'a>(
-    c: &'a Citizen,
-    person: Option<CitizenId>,
-    place: Option<BuildingId>,
-    now: u64,
-    k: usize,
-) -> Vec<&'a Memory> {
+pub fn recall(c: &Citizen, person: Option<CitizenId>, place: Option<BuildingId>, now: u64, k: usize) -> Vec<&Memory> {
     let mut scored: Vec<(f32, usize)> = c
         .memories
         .iter()
@@ -124,8 +115,7 @@ pub fn recall<'a>(
 pub fn reinforce(w: &mut World, cid: CitizenId, person: Option<CitizenId>, place: Option<BuildingId>) {
     let c = &mut w.citizens[cid as usize];
     for m in c.memories.iter_mut() {
-        let hit = person.map(|p| m.participants.contains(&p)).unwrap_or(false)
-            || place.map(|p| m.location == Some(p)).unwrap_or(false);
+        let hit = person.map(|p| m.participants.contains(&p)).unwrap_or(false) || place.map(|p| m.location == Some(p)).unwrap_or(false);
         if hit && m.salience > 0.3 {
             m.recalls = m.recalls.saturating_add(1);
         }
@@ -145,7 +135,17 @@ mod tests {
 
     #[test]
     fn salient_memories_outlast_mundane_ones() {
-        let strong = Memory { tick: 0, kind: MemoryKind::Argument, participants: vec![1], location: None, valence: -0.9, salience: 0.9, summary: String::new(), event: None, recalls: 0 };
+        let strong = Memory {
+            tick: 0,
+            kind: MemoryKind::Argument,
+            participants: vec![1],
+            location: None,
+            valence: -0.9,
+            salience: 0.9,
+            summary: String::new(),
+            event: None,
+            recalls: 0,
+        };
         let weak = Memory { salience: 0.15, valence: 0.1, kind: MemoryKind::FirstMeeting, ..strong.clone() };
         let t = TICKS_PER_DAY * 10;
         assert!(strong.strength(t) > weak.strength(t) * 5.0);

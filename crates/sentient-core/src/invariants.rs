@@ -118,7 +118,9 @@ pub fn check(w: &World) -> Vec<String> {
                 v.push(format!("citizen {} need {name} out of range: {x}", c.id));
             }
         }
-        for (name, x) in [("mood", c.mood), ("stress", c.stress), ("reputation", c.reputation), ("satisfaction", c.job_satisfaction), ("skill", c.skill)] {
+        for (name, x) in
+            [("mood", c.mood), ("stress", c.stress), ("reputation", c.reputation), ("satisfaction", c.job_satisfaction), ("skill", c.skill)]
+        {
             if !x.is_finite() {
                 v.push(format!("citizen {} {name} not finite", c.id));
             }

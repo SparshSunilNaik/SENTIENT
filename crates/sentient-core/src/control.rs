@@ -209,16 +209,17 @@ pub fn apply(w: &mut World, mode: Mode, iv: &Intervention) -> Result<String, Str
             let amt = (*amount).clamp(0, 10_000_000);
             let moved = transfer(w, Account::External, Account::Citizen(*citizen), amt);
             let name = w.citizens[*citizen as usize].name();
-            add_memory(w, *citizen, mem(MemoryKind::Windfall, vec![], None, 0.8, 0.8, format!("An unexpected windfall of {}", fmt_money(moved))));
+            add_memory(
+                w,
+                *citizen,
+                mem(MemoryKind::Windfall, vec![], None, 0.8, 0.8, format!("An unexpected windfall of {}", fmt_money(moved))),
+            );
             format!("Granted {} to {name}", fmt_money(moved))
         }
         Intervention::Stimulus { per_household } => {
             let amt = (*per_household).clamp(0, 1_000_000);
-            let hs: Vec<CitizenId> = w
-                .households
-                .iter()
-                .filter_map(|h| h.members.iter().copied().find(|&m| w.citizens[m as usize].active()))
-                .collect();
+            let hs: Vec<CitizenId> =
+                w.households.iter().filter_map(|h| h.members.iter().copied().find(|&m| w.citizens[m as usize].active())).collect();
             for &c in &hs {
                 transfer(w, Account::External, Account::Citizen(c), amt);
             }

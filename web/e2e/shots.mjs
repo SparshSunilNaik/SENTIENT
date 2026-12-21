@@ -1,0 +1,48 @@
+// Capture screenshots of the real running application.
+// Usage: node e2e/shots.mjs <baseUrl> <outDir> [channel]
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+
+const base = process.argv[2] ?? 'http://127.0.0.1:7878';
+const out = process.argv[3] ?? 'shots';
+const channel = process.argv[4] ?? 'chrome';
+fs.mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ channel, headless: true });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+const api = (path, body) => page.evaluate(([p, b]) => fetch(p, { method: b ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json()), [path, body]);
+
+await page.goto(base + '/#/world');
+await page.waitForFunction(() => window.__renderer && window.__frame, null, { timeout: 30000 });
+await page.waitForTimeout(2500);
+const stamp = async (name) => { await page.screenshot({ path: `${out}/${name}.png` }); console.log('shot', name); };
+await stamp('world-overview');
+const fps = await page.evaluate(() => window.__renderer.stats);
+console.log('render stats', JSON.stringify(fps));
+// Zoom into the town centre
+await page.mouse.move(800, 470);
+for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(80); }
+await page.waitForTimeout(1200);
+await stamp('world-closeup');
+// Select a visible resident if any
+const pick = await page.evaluate(() => {
+  const r = window.__renderer; const now = performance.now();
+  for (const [id] of window.__frame ? r['feed'].tracks : []) { const p = r.personScreen(id, now); if (p) return id; }
+  return null;
+});
+if (pick != null) {
+  await page.goto(base + `/#/world/c${pick}`);
+  await page.waitForTimeout(2500);
+  await stamp('world-inspector');
+}
+for (const v of ['residents', 'society', 'economy', 'chronicle', 'lab']) {
+  await page.goto(base + '/#/' + v);
+  await page.waitForTimeout(v === 'society' ? 3500 : 1800);
+  await stamp(v);
+}
+await page.goto(base + '/#/world');
+await page.waitForTimeout(1500);
+console.log('errors', JSON.stringify(errors));
+await browser.close();

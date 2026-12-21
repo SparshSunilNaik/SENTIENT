@@ -97,11 +97,7 @@ struct Node {
 impl Ord for Node {
     fn cmp(&self, other: &Self) -> Ordering {
         // Min-heap on f, then prefer larger g (closer to goal), then lower idx: fully deterministic.
-        other
-            .f
-            .cmp(&self.f)
-            .then_with(|| self.g.cmp(&other.g))
-            .then_with(|| other.idx.cmp(&self.idx))
+        other.f.cmp(&self.f).then_with(|| self.g.cmp(&other.g)).then_with(|| other.idx.cmp(&self.idx))
     }
 }
 impl PartialOrd for Node {
@@ -198,15 +194,7 @@ impl TileMap {
                         _ => [Facing::South, Facing::East],
                     };
                     let facing = options[rng.usize(2)];
-                    lots.push(Lot {
-                        block: (i, j),
-                        x: qx,
-                        y: qy,
-                        w: half,
-                        h: half,
-                        facing,
-                        centrality,
-                    });
+                    lots.push(Lot { block: (i, j), x: qx, y: qy, w: half, h: half, facing, centrality });
                 }
             }
         }
@@ -275,11 +263,7 @@ impl TileMap {
         };
         let mut open = BinaryHeap::new();
         g_score[start as usize] = 0;
-        open.push(Node {
-            f: h(start),
-            g: 0,
-            idx: start,
-        });
+        open.push(Node { f: h(start), g: 0, idx: start });
         let mut expanded = 0usize;
         while let Some(Node { g, idx, .. }) = open.pop() {
             if idx == goal {
@@ -312,11 +296,7 @@ impl TileMap {
                 if ng < g_score[ni as usize] {
                     g_score[ni as usize] = ng;
                     came[ni as usize] = idx;
-                    open.push(Node {
-                        f: ng + h(ni) * 2,
-                        g: ng,
-                        idx: ni,
-                    });
+                    open.push(Node { f: ng + h(ni) * 2, g: ng, idx: ni });
                 }
             }
         }

@@ -69,7 +69,7 @@ pub fn fmt_money(m: Money) -> String {
     let s = d.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -82,7 +82,7 @@ pub fn shift_for(kind: BizKind, slot: usize) -> (u32, u32) {
     match kind {
         BizKind::Park => (8 * 60, 16 * 60),
         _ if c - o > 9 * 60 => {
-            if slot % 2 == 0 {
+            if slot.is_multiple_of(2) {
                 (o, o + 8 * 60)
             } else {
                 (c - 8 * 60, c)
@@ -275,11 +275,8 @@ pub fn daily(w: &mut World) {
         let kind = w.businesses[bi].kind;
         if kind.exports() {
             let staff = &w.businesses[bi].employees;
-            let skill = if staff.is_empty() {
-                0.5
-            } else {
-                staff.iter().map(|&c| w.citizens[c as usize].skill).sum::<f32>() / staff.len() as f32
-            };
+            let skill =
+                if staff.is_empty() { 0.5 } else { staff.iter().map(|&c| w.citizens[c as usize].skill).sum::<f32>() / staff.len() as f32 };
             let hours = w.businesses[bi].hours_worked_today;
             let rev = (hours * export_rate(kind) as f32 * w.config.external_demand * w.climate * (0.6 + 0.8 * skill)) as Money;
             let got = transfer(w, Account::External, Account::Business(bid), rev);
@@ -310,8 +307,14 @@ pub fn daily(w: &mut World) {
                 add_memory(
                     w,
                     cid,
-                    mem(MemoryKind::UnpaidWages, parts, Some(w.businesses[bi].building), -0.5, 0.55,
-                        format!("{name} could not pay my full wages")),
+                    mem(
+                        MemoryKind::UnpaidWages,
+                        parts,
+                        Some(w.businesses[bi].building),
+                        -0.5,
+                        0.55,
+                        format!("{name} could not pay my full wages"),
+                    ),
                 );
                 w.citizens[cid as usize].job_satisfaction -= 0.12;
             }
@@ -320,8 +323,15 @@ pub fn daily(w: &mut World) {
         if short && total > 0 {
             let name = w.businesses[bi].name.clone();
             let b = w.businesses[bi].building;
-            w.emit(EventKind::WagesUnpaid, 50, staff.clone(), Some(b), Some(bid), Some(total - paid_total),
-                format!("{name} fell short on payroll, leaving {} in unpaid wages.", fmt_money(total - paid_total)));
+            w.emit(
+                EventKind::WagesUnpaid,
+                50,
+                staff.clone(),
+                Some(b),
+                Some(bid),
+                Some(total - paid_total),
+                format!("{name} fell short on payroll, leaving {} in unpaid wages.", fmt_money(total - paid_total)),
+            );
         }
     }
 
@@ -379,7 +389,7 @@ pub fn daily(w: &mut World) {
     transfer(w, Account::Treasury, Account::External, upkeep);
     // The treasury runs a balanced budget over time: surplus beyond a reserve is spent on outside services.
     let pop = w.population().max(1) as Money;
-    let reserve = 2_500_00 * pop + 40_000_00;
+    let reserve = 250_000 * pop + 4_000_000; // cents
     if w.treasury > reserve {
         let excess = (w.treasury - reserve) / 10;
         transfer(w, Account::Treasury, Account::External, excess);
@@ -457,7 +467,7 @@ pub fn daily(w: &mut World) {
         let b = &w.businesses[bi];
         let distress = b.distress_days;
         let cash = b.cash;
-        if distress >= 6 && distress % 3 == 0 && b.employees.len() > 1 {
+        if distress >= 6 && distress.is_multiple_of(3) && b.employees.len() > 1 {
             layoff_one(w, bid);
         }
         let b = &w.businesses[bi];
@@ -499,11 +509,8 @@ fn employee_value(w: &World, bid: BusinessId, cid: CitizenId) -> f32 {
     let c = &w.citizens[cid as usize];
     let j = c.job.as_ref();
     let perf = j.map(|j| j.shifts_worked as f32 - j.absences as f32 * 3.0).unwrap_or(0.0);
-    let owner_aff = w.businesses[bid as usize]
-        .owner
-        .and_then(|o| w.citizens[o as usize].relations.get(&cid))
-        .map(|r| r.affinity)
-        .unwrap_or(0.0);
+    let owner_aff =
+        w.businesses[bid as usize].owner.and_then(|o| w.citizens[o as usize].relations.get(&cid)).map(|r| r.affinity).unwrap_or(0.0);
     perf * 0.1 + c.skill + owner_aff * 1.5 + c.reputation * 0.5
 }
 
@@ -515,10 +522,7 @@ pub fn layoff_one(w: &mut World, bid: BusinessId) {
         .filter(|&c| w.citizens[c as usize].job.as_ref().map(|j| !j.manager).unwrap_or(true))
         .collect();
     let Some(&victim) = staff.iter().min_by(|&&a, &&b| {
-        employee_value(w, bid, a)
-            .partial_cmp(&employee_value(w, bid, b))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(&b))
+        employee_value(w, bid, a).partial_cmp(&employee_value(w, bid, b)).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b))
     }) else {
         return;
     };
@@ -533,10 +537,16 @@ pub fn layoff_one(w: &mut World, bid: BusinessId) {
     if let Some(o) = owner {
         actors.push(o);
     }
-    let ev = w.emit(EventKind::Layoff, 50, actors.clone(), Some(building), Some(bid), None,
-        format!("{vname} was laid off by {name} as the business cut costs."));
-    let mut m = mem(MemoryKind::Fired, owner.into_iter().collect(), Some(building), -0.75, 0.8,
-        format!("Laid off from {name}"));
+    let ev = w.emit(
+        EventKind::Layoff,
+        50,
+        actors.clone(),
+        Some(building),
+        Some(bid),
+        None,
+        format!("{vname} was laid off by {name} as the business cut costs."),
+    );
+    let mut m = mem(MemoryKind::Fired, owner.into_iter().collect(), Some(building), -0.75, 0.8, format!("Laid off from {name}"));
     m.event = Some(ev);
     add_memory(w, victim, m);
     if let Some(o) = owner {
@@ -555,10 +565,10 @@ pub fn fire(w: &mut World, bid: BusinessId, cid: CitizenId, reason: &str) {
     if let Some(o) = owner {
         actors.push(o);
     }
-    let ev = w.emit(EventKind::Fired, 55, actors, Some(building), Some(bid), None,
-        format!("{vname} was dismissed from {name} ({reason})."));
-    let mut m = mem(MemoryKind::Fired, owner.into_iter().collect(), Some(building), -0.85, 0.85,
-        format!("Dismissed from {name}: {reason}"));
+    let ev =
+        w.emit(EventKind::Fired, 55, actors, Some(building), Some(bid), None, format!("{vname} was dismissed from {name} ({reason})."));
+    let mut m =
+        mem(MemoryKind::Fired, owner.into_iter().collect(), Some(building), -0.85, 0.85, format!("Dismissed from {name}: {reason}"));
     m.event = Some(ev);
     add_memory(w, cid, m);
     if let Some(o) = owner {
@@ -598,9 +608,19 @@ pub fn close_business(w: &mut World, bid: BusinessId, reason: &str) {
     bl.name = format!("Former {name}");
     let mut actors: Vec<CitizenId> = owner.into_iter().collect();
     actors.extend(staff.iter().copied().filter(|c| Some(*c) != owner));
-    let ev = w.emit(EventKind::BusinessClosed, 78, actors, Some(building), Some(bid), Some(cash),
-        format!("{name} closed its doors after {} days ({reason}). {} staff lost their jobs.",
-            day.saturating_sub(founded), staff.iter().filter(|c| Some(**c) != owner).count()));
+    let ev = w.emit(
+        EventKind::BusinessClosed,
+        78,
+        actors,
+        Some(building),
+        Some(bid),
+        Some(cash),
+        format!(
+            "{name} closed its doors after {} days ({reason}). {} staff lost their jobs.",
+            day.saturating_sub(founded),
+            staff.iter().filter(|c| Some(**c) != owner).count()
+        ),
+    );
     for &c in &staff {
         let is_owner = Some(c) == owner;
         let mut m = if is_owner {
@@ -646,26 +666,11 @@ pub fn hiring_round(w: &mut World) {
             }
             let score = |c: CitizenId| -> f32 {
                 let cit = &w.citizens[c as usize];
-                let owner_aff = b
-                    .owner
-                    .and_then(|o| w.citizens[o as usize].relations.get(&c))
-                    .map(|r| r.affinity + r.trust * 0.5)
-                    .unwrap_or(0.0);
-                let staff_aff: f32 = b
-                    .employees
-                    .iter()
-                    .filter_map(|&e| w.citizens[e as usize].relations.get(&c))
-                    .map(|r| r.affinity)
-                    .sum();
-                let fired_before = cit
-                    .memories
-                    .iter()
-                    .any(|m| m.kind == MemoryKind::Fired && m.location == Some(b.building));
-                cit.skill
-                    + cit.reputation * 0.6
-                    + owner_aff * 0.8
-                    + staff_aff * 0.2
-                    + if cit.vocation == b.kind { 0.3 } else { 0.0 }
+                let owner_aff =
+                    b.owner.and_then(|o| w.citizens[o as usize].relations.get(&c)).map(|r| r.affinity + r.trust * 0.5).unwrap_or(0.0);
+                let staff_aff: f32 = b.employees.iter().filter_map(|&e| w.citizens[e as usize].relations.get(&c)).map(|r| r.affinity).sum();
+                let fired_before = cit.memories.iter().any(|m| m.kind == MemoryKind::Fired && m.location == Some(b.building));
+                cit.skill + cit.reputation * 0.6 + owner_aff * 0.8 + staff_aff * 0.2 + if cit.vocation == b.kind { 0.3 } else { 0.0 }
                     - if fired_before { 1.0 } else { 0.0 }
             };
             let best = *apps
@@ -686,8 +691,7 @@ pub fn hire(w: &mut World, cid: CitizenId, bid: BusinessId) {
         let pbuilding = w.businesses[p as usize].building;
         release_job(w, cid);
         let name = w.citizens[cid as usize].name();
-        let ev = w.emit(EventKind::Quit, 35, vec![cid], Some(pbuilding), Some(p), None,
-            format!("{name} left {pname} for a new position."));
+        let ev = w.emit(EventKind::Quit, 35, vec![cid], Some(pbuilding), Some(p), None, format!("{name} left {pname} for a new position."));
         let mut m = mem(MemoryKind::Quit, vec![], Some(pbuilding), 0.1, 0.4, format!("Left {pname} for a better job"));
         m.event = Some(ev);
         add_memory(w, cid, m);
@@ -716,11 +720,7 @@ pub fn hire(w: &mut World, cid: CitizenId, bid: BusinessId) {
 
 /// Openings visible on the town hall job board.
 pub fn openings(w: &World) -> Vec<BusinessId> {
-    w.businesses
-        .iter()
-        .filter(|b| b.status == BizStatus::Open && (b.employees.len() as u32) < b.target_staff)
-        .map(|b| b.id)
-        .collect()
+    w.businesses.iter().filter(|b| b.status == BizStatus::Open && (b.employees.len() as u32) < b.target_staff).map(|b| b.id).collect()
 }
 
 /// A citizen at the job board applies for suitable openings.
@@ -832,8 +832,15 @@ pub fn try_open_business(w: &mut World, cid: CitizenId) -> Option<BusinessId> {
         let pb = w.businesses[prev as usize].building;
         release_job(w, cid);
         let name = w.citizens[cid as usize].name();
-        w.emit(EventKind::Quit, 40, vec![cid], Some(pb), Some(prev), None,
-            format!("{name} resigned from {pname} to start their own venture."));
+        w.emit(
+            EventKind::Quit,
+            40,
+            vec![cid],
+            Some(pb),
+            Some(prev),
+            None,
+            format!("{name} resigned from {pname} to start their own venture."),
+        );
     }
     let mut rng = crate::rng::Rng::derive(w.seed, w.tick ^ cid as u64);
     let bid = crate::worldgen::world_add_business(w, kind, site, Some(cid), &mut rng);
@@ -847,9 +854,20 @@ pub fn try_open_business(w: &mut World, cid: CitizenId) -> Option<BusinessId> {
     assign_job(w, cid, bid, true);
     let bname = w.businesses[bid as usize].name.clone();
     let name = w.citizens[cid as usize].name();
-    let ev = w.emit(EventKind::BusinessOpened, 82, vec![cid], Some(site), Some(bid), Some(invest),
-        format!("{name} opened {bname}, a new {} on {}, investing {} of their savings.",
-            kind.label().to_lowercase(), crate::chronicle::street_of(&w.buildings[site as usize]), fmt_money(invest)));
+    let ev = w.emit(
+        EventKind::BusinessOpened,
+        82,
+        vec![cid],
+        Some(site),
+        Some(bid),
+        Some(invest),
+        format!(
+            "{name} opened {bname}, a new {} on {}, investing {} of their savings.",
+            kind.label().to_lowercase(),
+            crate::chronicle::street_of(&w.buildings[site as usize]),
+            fmt_money(invest)
+        ),
+    );
     let mut m = mem(MemoryKind::BusinessOpened, vec![], Some(site), 0.95, 1.0, format!("Opened my own business, {bname}"));
     m.event = Some(ev);
     add_memory(w, cid, m);

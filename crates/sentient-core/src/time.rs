@@ -10,15 +10,7 @@ pub const DAYS_PER_YEAR: u64 = DAYS_PER_SEASON * 4;
 /// Worlds start at 06:00 on day 0.
 pub const START_TICK: u64 = 6 * TICKS_PER_HOUR;
 
-pub const WEEKDAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
+pub const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Season {
@@ -100,13 +92,7 @@ impl Clock {
     }
 
     pub fn date_label(&self) -> String {
-        format!(
-            "{}, {} {}, Year {}",
-            self.weekday_name(),
-            self.season.name(),
-            self.day_of_season,
-            self.year
-        )
+        format!("{}, {} {}, Year {}", self.weekday_name(), self.season.name(), self.day_of_season, self.year)
     }
 }
 

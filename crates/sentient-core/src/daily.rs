@@ -61,7 +61,7 @@ fn people_daily(w: &mut World) {
                     economy::fire(w, j.business, cid, reason);
                 }
             }
-            if w.day() % 7 == 0 {
+            if w.day().is_multiple_of(7) {
                 if let Some(jm) = w.citizens[i].job.as_mut() {
                     jm.absences /= 2;
                 }
@@ -72,7 +72,7 @@ fn people_daily(w: &mut World) {
             w.citizens[i].age += 1;
             let age = w.citizens[i].age;
             let name = w.citizens[i].name();
-            let imp = if age % 10 == 0 { 30 } else { 12 };
+            let imp = if age.is_multiple_of(10) { 30 } else { 12 };
             w.emit(EventKind::Birthday, imp, vec![cid], None, None, None, format!("{name} turned {age}."));
             if age >= RETIREMENT_AGE && !w.citizens[i].retired {
                 w.citizens[i].retired = true;
@@ -92,7 +92,9 @@ fn people_daily(w: &mut World) {
         let c = &w.citizens[i];
         let runway = c.money as f32 / cost.max(1) as f32;
         let arrears = w.households[c.household as usize].arrears > 0;
-        let fin = (1.0 - runway / 20.0).clamp(0.0, 1.0) + if arrears { 0.2 } else { 0.0 } + if c.job.is_none() && !c.retired { 0.12 } else { 0.0 };
+        let fin = (1.0 - runway / 20.0).clamp(0.0, 1.0)
+            + if arrears { 0.2 } else { 0.0 }
+            + if c.job.is_none() && !c.retired { 0.12 } else { 0.0 };
         let target = (fin * (1.25 - c.personality.stability * 0.5)).clamp(0.0, 1.0);
         let c = &mut w.citizens[i];
         c.stress = (c.stress * 0.75 + target * 0.25).clamp(0.0, 1.0);
@@ -137,8 +139,11 @@ fn people_daily(w: &mut World) {
                 let (text, parts, summary) = match rival {
                     Some(r) => {
                         let rn = w.citizens[r as usize].name();
-                        (format!("{name} quit {bname}, unable to keep working alongside {rn}."), vec![r],
-                            format!("Quit {bname} because of {rn}"))
+                        (
+                            format!("{name} quit {bname}, unable to keep working alongside {rn}."),
+                            vec![r],
+                            format!("Quit {bname} because of {rn}"),
+                        )
                     }
                     None => (format!("{name} quit {bname}, saying the job was no longer worth it."), vec![], format!("Quit {bname}")),
                 };
@@ -253,7 +258,12 @@ pub fn refresh_goals(w: &mut World, cid: CitizenId) {
         .into_iter()
         .map(|(k, pri)| {
             let prev = old.iter().find(|g| g.kind == k);
-            Goal { kind: k, priority: pri.clamp(0.0, 1.0), since_day: prev.map(|g| g.since_day).unwrap_or(day), progress: prev.map(|g| g.progress).unwrap_or(0.0) }
+            Goal {
+                kind: k,
+                priority: pri.clamp(0.0, 1.0),
+                since_day: prev.map(|g| g.since_day).unwrap_or(day),
+                progress: prev.map(|g| g.progress).unwrap_or(0.0),
+            }
         })
         .collect();
     let c = &mut w.citizens[cid as usize];
@@ -267,19 +277,11 @@ pub fn refresh_goals(w: &mut World, cid: CitizenId) {
 }
 
 fn vacancies(w: &World) -> Vec<BuildingId> {
-    w.buildings
-        .iter()
-        .filter(|b| b.kind.is_residential() && !b.blocked && (b.households.len() as u32) < b.units)
-        .map(|b| b.id)
-        .collect()
+    w.buildings.iter().filter(|b| b.kind.is_residential() && !b.blocked && (b.households.len() as u32) < b.units).map(|b| b.id).collect()
 }
 
 pub fn vacancy_count(w: &World) -> u32 {
-    w.buildings
-        .iter()
-        .filter(|b| b.kind.is_residential() && !b.blocked)
-        .map(|b| b.units.saturating_sub(b.households.len() as u32))
-        .sum()
+    w.buildings.iter().filter(|b| b.kind.is_residential() && !b.blocked).map(|b| b.units.saturating_sub(b.households.len() as u32)).sum()
 }
 
 fn new_household(w: &mut World, name: String, home: Option<BuildingId>) -> HouseholdId {
@@ -359,7 +361,9 @@ pub fn move_out(w: &mut World, cid: CitizenId, reason: &str) {
 
 fn relocate_body(w: &mut World, cid: CitizenId, home: BuildingId) {
     let c = &mut w.citizens[cid as usize];
-    if matches!(c.activity.phase, Phase::Perform { .. }) && matches!(c.activity.kind, ActionKind::Sleep | ActionKind::Relax | ActionKind::EatHome | ActionKind::Idle) {
+    if matches!(c.activity.phase, Phase::Perform { .. })
+        && matches!(c.activity.kind, ActionKind::Sleep | ActionKind::Relax | ActionKind::EatHome | ActionKind::Idle)
+    {
         let d = w.buildings[home as usize].door;
         c.inside = Some(home);
         c.x = d.0;
@@ -390,7 +394,15 @@ pub fn depart(w: &mut World, cid: CitizenId, reason: &str) {
     c.inside = None;
     c.commitments.clear();
     c.goals.clear();
-    c.activity = Activity { kind: ActionKind::Idle, target: None, partner: None, phase: Phase::Perform { until: u64::MAX / 4 }, started: w.tick, commitment: None, duration: 0 };
+    c.activity = Activity {
+        kind: ActionKind::Idle,
+        target: None,
+        partner: None,
+        phase: Phase::Perform { until: u64::MAX / 4 },
+        started: w.tick,
+        commitment: None,
+        duration: 0,
+    };
     w.emit(EventKind::Departure, 58, vec![cid], None, None, Some(money), format!("{name} left town {reason}."));
 }
 
@@ -409,8 +421,15 @@ fn housing_daily(w: &mut World) {
             let street = w.buildings[home as usize].name.clone();
             let hname = w.households[hi].name.clone();
             let arrears = w.households[hi].arrears;
-            let ev = w.emit(EventKind::Evicted, 65, members.clone(), Some(home), None, Some(arrears),
-                format!("{hname} were evicted from {street}, owing {} in rent.", fmt_money(arrears)));
+            let ev = w.emit(
+                EventKind::Evicted,
+                65,
+                members.clone(),
+                Some(home),
+                None,
+                Some(arrears),
+                format!("{hname} were evicted from {street}, owing {} in rent.", fmt_money(arrears)),
+            );
             for &m in &members {
                 let mut mm = mem(MemoryKind::Evicted, vec![], Some(home), -0.9, 0.95, format!("Evicted from {street}"));
                 mm.event = Some(ev);
@@ -430,7 +449,15 @@ fn housing_daily(w: &mut World) {
                     w.households[hi].home = Some(b);
                     w.buildings[b as usize].households.push(hi as u32);
                     let s2 = w.buildings[b as usize].name.clone();
-                    w.emit(EventKind::Relocated, 40, members.clone(), Some(b), None, None, format!("{hname} found a cheaper place at {s2}."));
+                    w.emit(
+                        EventKind::Relocated,
+                        40,
+                        members.clone(),
+                        Some(b),
+                        None,
+                        None,
+                        format!("{hname} found a cheaper place at {s2}."),
+                    );
                     for &m in &members {
                         relocate_body(w, m, b);
                     }
@@ -447,7 +474,10 @@ fn housing_daily(w: &mut World) {
     let movers: Vec<HouseholdId> = w
         .households
         .iter()
-        .filter(|h| h.home.is_some() && h.members.iter().any(|&m| w.citizens[m as usize].active() && w.citizens[m as usize].has_goal(GoalKind::CheaperHome)))
+        .filter(|h| {
+            h.home.is_some()
+                && h.members.iter().any(|&m| w.citizens[m as usize].active() && w.citizens[m as usize].has_goal(GoalKind::CheaperHome))
+        })
         .map(|h| h.id)
         .collect();
     for hid in movers {
@@ -456,14 +486,28 @@ fn housing_daily(w: &mut World) {
         }
         let Some(home) = w.households[hid as usize].home else { continue };
         let cur = w.buildings[home as usize].rent;
-        let Some(b) = vacancies(w).into_iter().filter(|&b| w.buildings[b as usize].rent * 10 < cur * 8).min_by_key(|&b| (w.buildings[b as usize].rent, b)) else { continue };
+        let Some(b) = vacancies(w)
+            .into_iter()
+            .filter(|&b| w.buildings[b as usize].rent * 10 < cur * 8)
+            .min_by_key(|&b| (w.buildings[b as usize].rent, b))
+        else {
+            continue;
+        };
         w.buildings[home as usize].households.retain(|&x| x != hid);
         w.households[hid as usize].home = Some(b);
         w.buildings[b as usize].households.push(hid);
         let members: Vec<CitizenId> = w.households[hid as usize].members.clone();
         let (from, to) = (w.buildings[home as usize].name.clone(), w.buildings[b as usize].name.clone());
         let hname = w.households[hid as usize].name.clone();
-        let ev = w.emit(EventKind::Relocated, 36, members.clone(), Some(b), None, None, format!("{hname} downsized from {from} to cheaper rooms at {to}."));
+        let ev = w.emit(
+            EventKind::Relocated,
+            36,
+            members.clone(),
+            Some(b),
+            None,
+            None,
+            format!("{hname} downsized from {from} to cheaper rooms at {to}."),
+        );
         for &m in &members {
             let mut mm = mem(MemoryKind::Moved, vec![], Some(b), 0.0, 0.45, format!("Moved to cheaper rooms at {to}"));
             mm.event = Some(ev);
@@ -492,7 +536,8 @@ fn housing_daily(w: &mut World) {
         if r1.affinity > 0.55 && r2.affinity > 0.55 && r1.romance > 0.6 && days >= 3 && w.rng.chance(0.2) {
             // The one from the smaller household moves into the other's home.
             let (ha, hb) = (c.household, w.citizens[p as usize].household);
-            let (mover, host_h) = if w.households[ha as usize].members.len() <= w.households[hb as usize].members.len() { (i as u32, hb) } else { (p, ha) };
+            let (mover, host_h) =
+                if w.households[ha as usize].members.len() <= w.households[hb as usize].members.len() { (i as u32, hb) } else { (p, ha) };
             if w.households[host_h as usize].home.is_none() {
                 continue;
             }
@@ -501,9 +546,18 @@ fn housing_daily(w: &mut World) {
             let home = w.households[host_h as usize].home;
             let (an, bn) = (w.citizens[i].name(), w.citizens[p as usize].name());
             let street = home.map(|h| w.buildings[h as usize].name.clone()).unwrap_or_default();
-            let ev = w.emit(EventKind::MovedIn, 52, vec![i as u32, p], home, None, None, format!("{an} and {bn} moved in together at {street}."));
+            let ev = w.emit(
+                EventKind::MovedIn,
+                52,
+                vec![i as u32, p],
+                home,
+                None,
+                None,
+                format!("{an} and {bn} moved in together at {street}."),
+            );
             for x in [i as u32, p] {
-                let mut mm = mem(MemoryKind::Moved, vec![if x == p { i as u32 } else { p }], home, 0.8, 0.8, "Moved in with my partner".into());
+                let mut mm =
+                    mem(MemoryKind::Moved, vec![if x == p { i as u32 } else { p }], home, 0.8, 0.8, "Moved in with my partner".into());
                 mm.event = Some(ev);
                 add_memory(w, x, mm);
             }
@@ -526,10 +580,13 @@ fn entrepreneurship(w: &mut World) {
 
 fn migration(w: &mut World) {
     let pop = w.population();
-    let openings: u32 = economy::openings(w).iter().map(|&b| {
-        let b = &w.businesses[b as usize];
-        b.target_staff.saturating_sub(b.employees.len() as u32)
-    }).sum();
+    let openings: u32 = economy::openings(w)
+        .iter()
+        .map(|&b| {
+            let b = &w.businesses[b as usize];
+            b.target_staff.saturating_sub(b.employees.len() as u32)
+        })
+        .sum();
     let vac = vacancy_count(w);
     if pop >= w.config.max_population || vac == 0 {
         return;
@@ -545,9 +602,7 @@ fn migration(w: &mut World) {
 /// Bring new residents to town (immigration or God Mode). Returns the new citizen ids.
 pub fn spawn_household(w: &mut World, size: u32, home: Option<BuildingId>, reason: &str) -> Vec<CitizenId> {
     let vac = vacancies(w);
-    let home = home.filter(|h| vac.contains(h)).or_else(|| {
-        if vac.is_empty() { None } else { Some(vac[w.rng.usize(vac.len())]) }
-    });
+    let home = home.filter(|h| vac.contains(h)).or_else(|| if vac.is_empty() { None } else { Some(vac[w.rng.usize(vac.len())]) });
     let Some(home) = home else { return vec![] };
     let mut rng = Rng::derive(w.seed, w.tick ^ 0xA11 ^ w.citizens.len() as u64);
     let last = rng.pick(LAST_NAMES).to_string();
@@ -563,7 +618,15 @@ pub fn spawn_household(w: &mut World, size: u32, home: Option<BuildingId>, reaso
         c.x = door.0;
         c.y = door.1;
         c.inside = Some(home);
-        c.activity = Activity { kind: ActionKind::Relax, target: Some(home), partner: None, phase: Phase::Perform { until: w.tick + 30 }, started: w.tick, commitment: None, duration: 30 };
+        c.activity = Activity {
+            kind: ActionKind::Relax,
+            target: Some(home),
+            partner: None,
+            phase: Phase::Perform { until: w.tick + 30 },
+            started: w.tick,
+            commitment: None,
+            duration: 30,
+        };
         w.citizens.push(c);
         let savings = 150_000 + rng.range(0, 450_000);
         transfer(w, Account::External, Account::Citizen(id), savings);
@@ -669,8 +732,15 @@ fn gatherings(w: &mut World, _clock: &Clock) {
         w.gatherings_today.insert(bi as u32);
         let name = w.buildings[bi].name.clone();
         let n = present.len();
-        let ev = w.emit(EventKind::Gathering, (38 + n as u32).min(70) as u8, present.clone(), Some(bi as u32), None, None,
-            format!("{n} residents gathered at {name}, the liveliest spot in town today."));
+        let ev = w.emit(
+            EventKind::Gathering,
+            (38 + n as u32).min(70) as u8,
+            present.clone(),
+            Some(bi as u32),
+            None,
+            None,
+            format!("{n} residents gathered at {name}, the liveliest spot in town today."),
+        );
         for &c in &present {
             let mut m = mem(MemoryKind::Gathering, vec![], Some(bi as u32), 0.4, 0.3, format!("A lively crowd at {name}"));
             m.event = Some(ev);
@@ -722,11 +792,20 @@ pub fn compute_stats(w: &World, day: u64) -> DayStats {
             }
         }
     }
-    let rents: Vec<Money> = w.households.iter().filter_map(|h| h.home).map(|b| (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money).collect();
+    let rents: Vec<Money> = w
+        .households
+        .iter()
+        .filter_map(|h| h.home)
+        .map(|b| (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money)
+        .collect();
     let open: Vec<&Business> = w.businesses.iter().filter(|b| b.status == BizStatus::Open && !b.kind.is_public()).collect();
     let avg_price = |f: &dyn Fn(&Business) -> bool| -> Money {
         let v: Vec<Money> = open.iter().filter(|b| f(b)).map(|b| b.price).collect();
-        if v.is_empty() { 0 } else { v.iter().sum::<Money>() / v.len() as Money }
+        if v.is_empty() {
+            0
+        } else {
+            v.iter().sum::<Money>() / v.len() as Money
+        }
     };
     let gdp: Money = w.businesses.iter().filter_map(|b| b.history.back()).filter(|l| l.day == day).map(|l| l.revenue).sum();
     DayStats {

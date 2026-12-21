@@ -108,7 +108,13 @@ fn serve(args: &Args) -> i32 {
         return 2;
     }
     let (frames, _) = tokio::sync::broadcast::channel::<Arc<String>>(16);
-    let mut engine = match Engine::boot(data.clone(), args.flags.get("world").cloned(), args.get("seed").unwrap_or_else(random_seed), args.get("population").unwrap_or(50), frames.clone()) {
+    let mut engine = match Engine::boot(
+        data.clone(),
+        args.flags.get("world").cloned(),
+        args.get("seed").unwrap_or_else(random_seed),
+        args.get("population").unwrap_or(50),
+        frames.clone(),
+    ) {
         Ok(e) => e,
         Err(e) => {
             error!("could not start: {e}");
@@ -255,7 +261,10 @@ fn headless(args: &Args) -> i32 {
         }
     }
     let secs = t.elapsed().as_secs_f64();
-    println!("{}", json!({"done": true, "town": w.town, "days": days, "seconds": secs, "daysPerMinute": days as f64 / secs * 60.0, "violations": violations}));
+    println!(
+        "{}",
+        json!({"done": true, "town": w.town, "days": days, "seconds": secs, "daysPerMinute": days as f64 / secs * 60.0, "violations": violations})
+    );
     if violations > 0 {
         3
     } else {
@@ -358,8 +367,11 @@ fn check(args: &Args) -> i32 {
     match engine::open_world(&data, name) {
         Ok((store, w, notes, ms)) => {
             let v = invariants::check(&w);
-            println!("{}", json!({"world": name, "town": w.town, "day": w.day() + 1, "population": w.population(), "loadMs": ms,
-                "integrity": store.integrity_check().unwrap_or_default(), "recoveryNotes": notes, "invariantViolations": v, "db": store.counts()}));
+            println!(
+                "{}",
+                json!({"world": name, "town": w.town, "day": w.day() + 1, "population": w.population(), "loadMs": ms,
+                "integrity": store.integrity_check().unwrap_or_default(), "recoveryNotes": notes, "invariantViolations": v, "db": store.counts()})
+            );
             if v.is_empty() {
                 0
             } else {
@@ -380,7 +392,10 @@ fn worlds(args: &Args) -> i32 {
             let p = e.path();
             if p.extension().and_then(|x| x.to_str()) == Some("db") {
                 if let Ok(s) = store::Store::open(&p) {
-                    println!("{}", json!({"world": p.file_stem().unwrap().to_string_lossy(), "town": s.meta("town"), "parent": s.meta("parent"), "db": s.counts()}));
+                    println!(
+                        "{}",
+                        json!({"world": p.file_stem().unwrap().to_string_lossy(), "town": s.meta("town"), "parent": s.meta("parent"), "db": s.counts()})
+                    );
                 }
             }
         }

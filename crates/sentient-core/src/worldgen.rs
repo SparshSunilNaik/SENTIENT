@@ -8,53 +8,127 @@ use crate::world::{World, WorldConfig, SCHEMA_VERSION};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub const FIRST_NAMES: &[&str] = &[
-    "Ada", "Amara", "Anika", "Arlo", "Asha", "Basil", "Bea", "Bram", "Cai", "Calla", "Cyrus",
-    "Dalia", "Dev", "Edda", "Elio", "Esme", "Ezra", "Farah", "Felix", "Freya", "Gideon", "Greta",
-    "Hana", "Hugo", "Idris", "Ines", "Iris", "Jalen", "Juno", "Kai", "Kenji", "Lark", "Leila",
-    "Lena", "Linus", "Mae", "Malik", "Mara", "Mateo", "Mila", "Nadia", "Nico", "Noor", "Odette",
-    "Omar", "Orla", "Otto", "Pia", "Priya", "Quinn", "Rafa", "Rhea", "Rohan", "Rosa", "Rumi",
-    "Sami", "Sana", "Silas", "Soren", "Suki", "Tamsin", "Teo", "Thea", "Tobias", "Uma", "Vera",
-    "Viktor", "Wren", "Xavi", "Yara", "Yusuf", "Zadie", "Zane", "Zora", "Anouk", "Bodhi", "Ciel",
-    "Dina", "Emeka", "Fen", "Gus", "Halle", "Ivo", "Jun", "Kira", "Lior", "Moss", "Nell", "Oren",
-    "Pax", "Remy", "Saoirse", "Tove", "Ulla", "Wim", "Yuki",
+    "Ada", "Amara", "Anika", "Arlo", "Asha", "Basil", "Bea", "Bram", "Cai", "Calla", "Cyrus", "Dalia", "Dev", "Edda", "Elio", "Esme",
+    "Ezra", "Farah", "Felix", "Freya", "Gideon", "Greta", "Hana", "Hugo", "Idris", "Ines", "Iris", "Jalen", "Juno", "Kai", "Kenji", "Lark",
+    "Leila", "Lena", "Linus", "Mae", "Malik", "Mara", "Mateo", "Mila", "Nadia", "Nico", "Noor", "Odette", "Omar", "Orla", "Otto", "Pia",
+    "Priya", "Quinn", "Rafa", "Rhea", "Rohan", "Rosa", "Rumi", "Sami", "Sana", "Silas", "Soren", "Suki", "Tamsin", "Teo", "Thea", "Tobias",
+    "Uma", "Vera", "Viktor", "Wren", "Xavi", "Yara", "Yusuf", "Zadie", "Zane", "Zora", "Anouk", "Bodhi", "Ciel", "Dina", "Emeka", "Fen",
+    "Gus", "Halle", "Ivo", "Jun", "Kira", "Lior", "Moss", "Nell", "Oren", "Pax", "Remy", "Saoirse", "Tove", "Ulla", "Wim", "Yuki",
 ];
 
 pub const LAST_NAMES: &[&str] = &[
-    "Abara", "Ashby", "Bellweather", "Brandt", "Castell", "Chandra", "Corvin", "Dahl", "Delacroix",
-    "Ekwueme", "Ferro", "Fairley", "Gallo", "Greaves", "Halloran", "Haddad", "Ibarra", "Iwata",
-    "Jansen", "Kaur", "Kowal", "Lindqvist", "Lowell", "Marchetti", "Mbeki", "Moreau", "Nakamura",
-    "Novak", "Okafor", "Orwell", "Pell", "Quintero", "Rasmussen", "Reyes", "Rowan", "Saito",
-    "Sorensen", "Tamura", "Thorne", "Underhill", "Varga", "Vance", "Whitlock", "Wexley", "Yilmaz",
-    "Zeller", "Abbott", "Barros", "Crane", "Duarte", "Everly", "Finch", "Grove", "Hale", "Ito",
-    "Kepler", "Lund", "Merrow", "Nash", "Oyelaran", "Petrov", "Quill", "Sato", "Teague", "Voss",
+    "Abara",
+    "Ashby",
+    "Bellweather",
+    "Brandt",
+    "Castell",
+    "Chandra",
+    "Corvin",
+    "Dahl",
+    "Delacroix",
+    "Ekwueme",
+    "Ferro",
+    "Fairley",
+    "Gallo",
+    "Greaves",
+    "Halloran",
+    "Haddad",
+    "Ibarra",
+    "Iwata",
+    "Jansen",
+    "Kaur",
+    "Kowal",
+    "Lindqvist",
+    "Lowell",
+    "Marchetti",
+    "Mbeki",
+    "Moreau",
+    "Nakamura",
+    "Novak",
+    "Okafor",
+    "Orwell",
+    "Pell",
+    "Quintero",
+    "Rasmussen",
+    "Reyes",
+    "Rowan",
+    "Saito",
+    "Sorensen",
+    "Tamura",
+    "Thorne",
+    "Underhill",
+    "Varga",
+    "Vance",
+    "Whitlock",
+    "Wexley",
+    "Yilmaz",
+    "Zeller",
+    "Abbott",
+    "Barros",
+    "Crane",
+    "Duarte",
+    "Everly",
+    "Finch",
+    "Grove",
+    "Hale",
+    "Ito",
+    "Kepler",
+    "Lund",
+    "Merrow",
+    "Nash",
+    "Oyelaran",
+    "Petrov",
+    "Quill",
+    "Sato",
+    "Teague",
+    "Voss",
 ];
 
 const STREETS: &[&str] = &[
-    "Elm", "Linden", "Copper", "Harbor", "Mill", "Orchard", "Lantern", "Willow", "Juniper",
-    "Foundry", "Quarry", "Bell", "Thistle", "Cobble", "Saffron", "Rook", "Heron", "Amber",
+    "Elm", "Linden", "Copper", "Harbor", "Mill", "Orchard", "Lantern", "Willow", "Juniper", "Foundry", "Quarry", "Bell", "Thistle",
+    "Cobble", "Saffron", "Rook", "Heron", "Amber",
 ];
 const AVENUES: &[&str] = &[
-    "Market", "Kingfisher", "Granite", "Meadow", "Beacon", "Larch", "Clover", "Signal", "Tallow",
-    "Ivy", "Garnet", "Pewter", "Hazel", "Marigold",
+    "Market",
+    "Kingfisher",
+    "Granite",
+    "Meadow",
+    "Beacon",
+    "Larch",
+    "Clover",
+    "Signal",
+    "Tallow",
+    "Ivy",
+    "Garnet",
+    "Pewter",
+    "Hazel",
+    "Marigold",
 ];
 
 const TOWN_A: &[&str] = &[
-    "Ash", "Briar", "Copper", "Elder", "Fern", "Glen", "Hollow", "Lark", "Mill", "Oak", "Raven",
-    "Stone", "Thorn", "Willow", "Amber", "Kestrel",
+    "Ash", "Briar", "Copper", "Elder", "Fern", "Glen", "Hollow", "Lark", "Mill", "Oak", "Raven", "Stone", "Thorn", "Willow", "Amber",
+    "Kestrel",
 ];
-const TOWN_B: &[&str] = &[
-    "ford", "haven", "brook", "field", "mere", "stead", "wick", "vale", "bridge", "combe",
-];
+const TOWN_B: &[&str] = &["ford", "haven", "brook", "field", "mere", "stead", "wick", "vale", "bridge", "combe"];
 
 fn biz_names(kind: BizKind) -> &'static [&'static str] {
     match kind {
         BizKind::Grocery => &["Green Basket", "Daily Harvest", "Corner Larder", "Market Hall Grocers", "The Pantry Co."],
-        BizKind::Cafe => &["The Copper Kettle", "Morning Fern", "Little Ember", "Bluebird Café", "Steam & Sparrow", "The Quiet Cup", "Paper Moon Café"],
+        BizKind::Cafe => {
+            &["The Copper Kettle", "Morning Fern", "Little Ember", "Bluebird Café", "Steam & Sparrow", "The Quiet Cup", "Paper Moon Café"]
+        }
         BizKind::Restaurant => &["The Lantern Table", "Olive & Ash", "Saltgrass Kitchen", "The Long Supper", "Ember & Thyme"],
         BizKind::Bar => &["The Crooked Anchor", "The Night Owl", "Hollow Oak Tavern", "The Last Lamp", "Fox & Fiddle"],
         BizKind::Bakery => &["Golden Crust", "Rise & Shine", "Flour Moon Bakery", "The Warm Loaf"],
         BizKind::Bookstore => &["Dog-Eared Books", "The Margin", "Inkwell Books", "Lamplight Pages"],
-        BizKind::Office => &["Northlight Analytics", "Meridian Data Co.", "Bluepine Consulting", "Halcyon Systems", "Parallax Partners", "Brightwater Ledger"],
+        BizKind::Office => &[
+            "Northlight Analytics",
+            "Meridian Data Co.",
+            "Bluepine Consulting",
+            "Halcyon Systems",
+            "Parallax Partners",
+            "Brightwater Ledger",
+        ],
         BizKind::Workshop => &["Ironwood Works", "Tinker & Gear", "Cedar Joinery", "Kilnfire Ceramics", "Brass Hollow Fabrication"],
         BizKind::TownHall => &["Town Hall"],
         BizKind::Park => &["Commons Park", "Willow Green", "Lantern Gardens", "Heron Park"],
@@ -286,9 +360,8 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
     }
     let adults_working = (pop as f32 * 0.82) as u32;
     let parks = (pop / 170).max(1);
-    let mut jobs: u32 = commercial.iter().map(|k| k.base_staff()).sum::<u32>()
-        + BizKind::TownHall.base_staff()
-        + parks * BizKind::Park.base_staff();
+    let mut jobs: u32 =
+        commercial.iter().map(|k| k.base_staff()).sum::<u32>() + BizKind::TownHall.base_staff() + parks * BizKind::Park.base_staff();
     while jobs < (adults_working as f32 * 0.9) as u32 {
         commercial.push(BizKind::Office);
         jobs += BizKind::Office.base_staff();
@@ -315,12 +388,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         treasury: 0,
         external: 0,
         money_supply: 0,
-        weather: Weather {
-            kind: WeatherKind::Clear,
-            temperature: 14.0,
-            since_tick: START_TICK,
-            intensity: 0.0,
-        },
+        weather: Weather { kind: WeatherKind::Clear, temperature: 14.0, since_tick: START_TICK, intensity: 0.0 },
         next_event_id: 1,
         recent_events: VecDeque::new(),
         chronicle: VecDeque::new(),
@@ -341,11 +409,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
     let mut block_ids: Vec<(i32, i32, f32)> = Vec::new();
     for j in 0..by {
         for i in 0..bx {
-            let c = lots
-                .iter()
-                .find(|l| l.block == (i, j))
-                .map(|l| l.centrality)
-                .unwrap_or(0.0);
+            let c = lots.iter().find(|l| l.block == (i, j)).map(|l| l.centrality).unwrap_or(0.0);
             block_ids.push((i, j, c));
         }
     }
@@ -451,15 +515,9 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
     }
 
     // ---- remaining lots
-    let mut free_lots: Vec<Lot> = lots
-        .into_iter()
-        .filter(|l| l.block != civic_block && !park_blocks.contains(&l.block))
-        .collect();
+    let mut free_lots: Vec<Lot> = lots.into_iter().filter(|l| l.block != civic_block && !park_blocks.contains(&l.block)).collect();
     free_lots.sort_by(|a, b| {
-        a.centrality
-            .partial_cmp(&b.centrality)
-            .unwrap()
-            .then((a.block.1, a.block.0, a.y, a.x).cmp(&(b.block.1, b.block.0, b.y, b.x)))
+        a.centrality.partial_cmp(&b.centrality).unwrap().then((a.block.1, a.block.0, a.y, a.x).cmp(&(b.block.1, b.block.0, b.y, b.x)))
     });
     let n_comm = commercial.len() + vacant as usize;
     // Commercial lots are the most central ones; shuffle kinds so districts mix.
@@ -479,9 +537,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         let jitter = rng.range(-1, 2) as i32;
         let (x, y, door, access) = place_in_lot(lot, w, h, jitter);
         let name = street_for(lot, &map);
-        let bid = world_add_building(
-            &mut world, &mut map, bkind, name, (x, y, w, h), floors, lot.facing, door, access, &mut rng,
-        );
+        let bid = world_add_building(&mut world, &mut map, bkind, name, (x, y, w, h), floors, lot.facing, door, access, &mut rng);
         if let Some(k) = kind {
             businesses_planned.push((*k, bid));
         }
@@ -501,9 +557,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         let street = street_for(&lot, &map);
         let number = 1 + (hash3(seed, x as u64, y as u64) % 98) as u32;
         let name = format!("{} {}", number, street);
-        let bid = world_add_building(
-            &mut world, &mut map, *kind, name, (x, y, w, h), floors, lot.facing, door, access, &mut rng,
-        );
+        let bid = world_add_building(&mut world, &mut map, *kind, name, (x, y, w, h), floors, lot.facing, door, access, &mut rng);
         let b = &mut world.buildings[bid as usize];
         b.units = *units;
         b.rent = if *kind == BuildingKind::House { 4_200 } else { 2_900 } + rng.range(-400, 600);
@@ -531,8 +585,8 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
 
     // ---- money system
     let scale = pop as i64;
-    world.external = 50_000_000_00; // the outside economy: effectively unbounded but finite
-    world.treasury = 1_500_00 * scale + 20_000_00;
+    world.external = 5_000_000_000; // the outside economy: effectively unbounded but finite
+    world.treasury = 150_000 * scale + 2_000_000;
 
     // ---- households & citizens
     let mut unit_slots: Vec<BuildingId> = Vec::new();
@@ -648,12 +702,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
     }
 
     // ---- businesses
-    let mut owner_pool: Vec<u32> = world
-        .citizens
-        .iter()
-        .filter(|c| !c.retired && c.personality.ambition > 0.55)
-        .map(|c| c.id)
-        .collect();
+    let mut owner_pool: Vec<u32> = world.citizens.iter().filter(|c| !c.retired && c.personality.ambition > 0.55).map(|c| c.id).collect();
     rng.shuffle(&mut owner_pool);
     world_add_business(&mut world, BizKind::TownHall, 0, None, &mut rng);
     for &pb in &park_buildings {
@@ -670,22 +719,18 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         }
     }
     // Fill jobs from the workforce, preferring vocation matches.
-    let mut workforce: Vec<u32> = world
-        .citizens
-        .iter()
-        .filter(|c| !c.retired && c.job.is_none())
-        .map(|c| c.id)
-        .collect();
+    let mut workforce: Vec<u32> = world.citizens.iter().filter(|c| !c.retired && c.job.is_none()).map(|c| c.id).collect();
     rng.shuffle(&mut workforce);
     let keep_unemployed = (workforce.len() as f32 * 0.06).ceil() as usize;
     let mut idle: Vec<u32> = workforce.split_off(workforce.len().saturating_sub(keep_unemployed));
     for bi in 0..world.businesses.len() {
         let kind = world.businesses[bi].kind;
         while (world.businesses[bi].employees.len() as u32) < world.businesses[bi].target_staff {
-            let pos = workforce
-                .iter()
-                .position(|&c| world.citizens[c as usize].vocation == kind)
-                .or(if workforce.is_empty() { None } else { Some(0) });
+            let pos = workforce.iter().position(|&c| world.citizens[c as usize].vocation == kind).or(if workforce.is_empty() {
+                None
+            } else {
+                Some(0)
+            });
             let Some(p) = pos else { break };
             let cid = workforce.remove(p);
             crate::economy::assign_job(&mut world, cid, bi as u32, false);
@@ -702,10 +747,7 @@ pub fn generate(seed: u64, config: WorldConfig) -> World {
         for &a in &staff {
             for &b in &staff {
                 if a != b {
-                    let r = world.citizens[a as usize]
-                        .relations
-                        .entry(b)
-                        .or_insert_with(|| Relation::new(START_TICK));
+                    let r = world.citizens[a as usize].relations.entry(b).or_insert_with(|| Relation::new(START_TICK));
                     r.familiarity = r.familiarity.max(0.15 + rng.f32() * 0.15);
                     r.affinity = r.affinity.max(0.05 + rng.f32() * 0.1);
                 }
@@ -857,13 +899,7 @@ pub fn unique_business_name(world: &World, kind: BizKind, owner: Option<CitizenI
     base.to_string()
 }
 
-pub fn world_add_business(
-    world: &mut World,
-    kind: BizKind,
-    building: BuildingId,
-    owner: Option<CitizenId>,
-    rng: &mut Rng,
-) -> BusinessId {
+pub fn world_add_business(world: &mut World, kind: BizKind, building: BuildingId, owner: Option<CitizenId>, rng: &mut Rng) -> BusinessId {
     let id = world.businesses.len() as u32;
     let name = if kind == BizKind::TownHall {
         "Town Hall".to_string()

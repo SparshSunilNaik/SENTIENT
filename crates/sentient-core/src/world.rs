@@ -182,17 +182,7 @@ impl World {
     ) -> EventId {
         let id = self.next_event_id;
         self.next_event_id += 1;
-        let ev = Event {
-            id,
-            tick: self.tick,
-            kind,
-            importance,
-            actors: actors.clone(),
-            building,
-            business,
-            amount,
-            text,
-        };
+        let ev = Event { id, tick: self.tick, kind, importance, actors: actors.clone(), building, business, amount, text };
         if importance >= 20 {
             for a in &actors {
                 if let Some(c) = self.citizens.get_mut(*a as usize) {
@@ -221,21 +211,8 @@ impl World {
     }
 
     pub fn log_intervention(&mut self, mode: &str, description: String) {
-        let ev = self.emit(
-            EventKind::Intervention,
-            30,
-            vec![],
-            None,
-            None,
-            None,
-            format!("[{mode}] {description}"),
-        );
-        self.interventions.push_back(Intervention {
-            tick: self.tick,
-            mode: mode.to_string(),
-            description,
-            event: Some(ev),
-        });
+        let ev = self.emit(EventKind::Intervention, 30, vec![], None, None, None, format!("[{mode}] {description}"));
+        self.interventions.push_back(Intervention { tick: self.tick, mode: mode.to_string(), description, event: Some(ev) });
         while self.interventions.len() > INTERVENTION_LIMIT {
             self.interventions.pop_front();
         }
@@ -311,10 +288,7 @@ impl World {
     pub fn from_json(bytes: &[u8]) -> Result<World, String> {
         let mut w: World = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if w.schema > SCHEMA_VERSION {
-            return Err(format!(
-                "snapshot schema {} is newer than supported {}",
-                w.schema, SCHEMA_VERSION
-            ));
+            return Err(format!("snapshot schema {} is newer than supported {}", w.schema, SCHEMA_VERSION));
         }
         w.schema = SCHEMA_VERSION;
         w.rebuild_occupancy();

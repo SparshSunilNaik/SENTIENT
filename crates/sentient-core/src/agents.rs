@@ -82,7 +82,7 @@ fn tick_needs(w: &mut World, i: usize, clock: &Clock) {
     if n.food < 5.0 || n.energy < 3.0 {
         c.stress = (c.stress + 0.0015).min(1.0);
     }
-    if clock.minute % 15 == 0 {
+    if clock.minute.is_multiple_of(15) {
         let needs = (n.food + n.energy + n.social + n.fun) / 400.0;
         let mm = memory_mood(c, now);
         c.mood = (needs * 1.4 - 0.55 - c.stress * 0.6 + mm * 0.35 + (c.personality.stability - 0.5) * 0.2).clamp(-1.0, 1.0);
@@ -328,7 +328,11 @@ fn complete(w: &mut World, cid: CitizenId, _clock: &Clock) {
                         } else {
                             (-0.3, format!("Slow, disappointing service at {name}"))
                         };
-                        add_memory(w, cid, mem(if v > 0.0 { MemoryKind::GoodMeal } else { MemoryKind::BadService }, vec![], Some(t), v, 0.25, txt));
+                        add_memory(
+                            w,
+                            cid,
+                            mem(if v > 0.0 { MemoryKind::GoodMeal } else { MemoryKind::BadService }, vec![], Some(t), v, 0.25, txt),
+                        );
                     }
                     let vp = w.citizens[i].venue_pref.entry(t).or_insert(0.0);
                     *vp = (*vp + (q - 0.5) * 0.06).clamp(-1.0, 1.0);
@@ -625,7 +629,12 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
         let travel = dist(w, c, b.building) as u32 + 10;
         let shift_len = j.shift_end - j.shift_start;
         let m = clock.minute_of_day;
-        if workday && m + travel + 25 >= j.shift_start && m + 30 < j.shift_end && j.minutes_today + 30 < shift_len && !unreachable(b.building) {
+        if workday
+            && m + travel + 25 >= j.shift_start
+            && m + 30 < j.shift_end
+            && j.minutes_today + 30 < shift_len
+            && !unreachable(b.building)
+        {
             let mut k = Cand::new(ActionKind::Work, Some(b.building));
             k.f("Duty", 1.3 + p.conscientiousness * 0.9);
             k.f("Money worries", c.stress * 0.4);
@@ -760,7 +769,15 @@ pub fn decide(w: &mut World, cid: CitizenId, clock: &Clock) {
     } else {
         let now = w.tick;
         let c = &mut w.citizens[cid as usize];
-        c.activity = Activity { kind: ActionKind::Idle, target: c.inside, partner: None, phase: Phase::Perform { until: now + 10 }, started: now, commitment: None, duration: 10 };
+        c.activity = Activity {
+            kind: ActionKind::Idle,
+            target: c.inside,
+            partner: None,
+            phase: Phase::Perform { until: now + 10 },
+            started: now,
+            commitment: None,
+            duration: 10,
+        };
     }
     w.decide_depth -= 1;
 }
@@ -799,7 +816,8 @@ fn decide_inner(w: &mut World, cid: CitizenId, clock: &Clock) {
                 .collect(),
             constraints,
         };
-        let (action, target, partner, commitment, duration) = (chosen.action, chosen.target, chosen.partner, chosen.commitment, chosen.duration);
+        let (action, target, partner, commitment, duration) =
+            (chosen.action, chosen.target, chosen.partner, chosen.commitment, chosen.duration);
         {
             let c = &mut w.citizens[i];
             c.decision_count += 1;
@@ -827,7 +845,15 @@ fn decide_inner(w: &mut World, cid: CitizenId, clock: &Clock) {
     }
     // Fallback: wait where they are and reconsider shortly.
     let c = &mut w.citizens[i];
-    c.activity = Activity { kind: ActionKind::Idle, target: c.inside, partner: None, phase: Phase::Perform { until: now + 15 }, started: now, commitment: None, duration: 15 };
+    c.activity = Activity {
+        kind: ActionKind::Idle,
+        target: c.inside,
+        partner: None,
+        phase: Phase::Perform { until: now + 15 },
+        started: now,
+        commitment: None,
+        duration: 15,
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -843,7 +869,15 @@ fn start(
 ) -> bool {
     let i = cid as usize;
     let now = w.tick;
-    let act = Activity { kind: action, target, partner, phase: Phase::Perform { until: now + duration as u64 }, started: now, commitment, duration };
+    let act = Activity {
+        kind: action,
+        target,
+        partner,
+        phase: Phase::Perform { until: now + duration as u64 },
+        started: now,
+        commitment,
+        duration,
+    };
     let Some(t) = target else {
         w.citizens[i].activity = act;
         return true;

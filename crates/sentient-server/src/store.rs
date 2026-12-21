@@ -81,10 +81,8 @@ impl Store {
             std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         }
         let conn = Connection::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
-        )
-        .map_err(|e| e.to_string())?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
+            .map_err(|e| e.to_string())?;
         let mut s = Store { conn, path: path.to_path_buf() };
         s.migrate()?;
         Ok(s)
@@ -122,7 +120,10 @@ impl Store {
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
         self.conn
-            .execute("INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])
+            .execute(
+                "INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
@@ -150,10 +151,16 @@ impl Store {
             )
             .map_err(|e| e.to_string())?;
         }
-        tx.execute("INSERT INTO meta(key, value) VALUES ('town', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![w.town])
-            .map_err(|e| e.to_string())?;
-        tx.execute("INSERT INTO meta(key, value) VALUES ('seed', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![w.seed.to_string()])
-            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('town', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![w.town],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('seed', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![w.seed.to_string()],
+        )
+        .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(id)
     }
@@ -197,7 +204,15 @@ impl Store {
             Err(_) => return vec![],
         };
         st.query_map([], |r| {
-            Ok(SnapshotInfo { id: r.get(0)?, tick: r.get(1)?, day: r.get(2)?, kind: r.get(3)?, label: r.get(4)?, created_at: r.get(5)?, size: r.get(6)? })
+            Ok(SnapshotInfo {
+                id: r.get(0)?,
+                tick: r.get(1)?,
+                day: r.get(2)?,
+                kind: r.get(3)?,
+                label: r.get(4)?,
+                created_at: r.get(5)?,
+                size: r.get(6)?,
+            })
         })
         .map(|rows| rows.filter_map(|r| r.ok()).collect())
         .unwrap_or_default()
@@ -299,8 +314,19 @@ impl Store {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn query_events(&self, text: Option<&str>, kind: Option<&str>, min_importance: i64, citizen: Option<u32>, building: Option<u32>, before_id: Option<i64>, limit: i64) -> Vec<Value> {
-        let mut sql = String::from("SELECT id, tick, day, kind, importance, actors, building, business, amount, text FROM events WHERE importance >= ?1");
+    pub fn query_events(
+        &self,
+        text: Option<&str>,
+        kind: Option<&str>,
+        min_importance: i64,
+        citizen: Option<u32>,
+        building: Option<u32>,
+        before_id: Option<i64>,
+        limit: i64,
+    ) -> Vec<Value> {
+        let mut sql = String::from(
+            "SELECT id, tick, day, kind, importance, actors, building, business, amount, text FROM events WHERE importance >= ?1",
+        );
         let mut args: Vec<rusqlite::types::Value> = vec![min_importance.into()];
         if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             args.push(format!("%{}%", t.trim()).into());
@@ -359,9 +385,7 @@ impl Store {
         if cutoff <= 0 {
             return Ok(0);
         }
-        self.conn
-            .execute("DELETE FROM events WHERE day < ?1 AND importance < 30", params![cutoff])
-            .map_err(|e| e.to_string())
+        self.conn.execute("DELETE FROM events WHERE day < ?1 AND importance < 30", params![cutoff]).map_err(|e| e.to_string())
     }
 
     pub fn counts(&self) -> Value {
@@ -393,7 +417,10 @@ impl Store {
         let day = (tick / sentient_core::time::TICKS_PER_DAY) as i64;
         let tx = other.conn.transaction().map_err(|e| e.to_string())?;
         {
-            let mut st = self.conn.prepare("SELECT id, tick, day, kind, importance, actors, building, business, amount, text FROM events WHERE tick <= ?1").map_err(|e| e.to_string())?;
+            let mut st = self
+                .conn
+                .prepare("SELECT id, tick, day, kind, importance, actors, building, business, amount, text FROM events WHERE tick <= ?1")
+                .map_err(|e| e.to_string())?;
             let mut ins = tx.prepare("INSERT OR REPLACE INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)").map_err(|e| e.to_string())?;
             let mut rows = st.query(params![tick as i64]).map_err(|e| e.to_string())?;
             while let Some(r) = rows.next().map_err(|e| e.to_string())? {
@@ -402,7 +429,8 @@ impl Store {
             }
             for table in ["editions", "stats"] {
                 let mut st = self.conn.prepare(&format!("SELECT day, data FROM {table} WHERE day < ?1")).map_err(|e| e.to_string())?;
-                let mut ins = tx.prepare(&format!("INSERT OR REPLACE INTO {table}(day, data) VALUES (?1, ?2)")).map_err(|e| e.to_string())?;
+                let mut ins =
+                    tx.prepare(&format!("INSERT OR REPLACE INTO {table}(day, data) VALUES (?1, ?2)")).map_err(|e| e.to_string())?;
                 let mut rows = st.query(params![day]).map_err(|e| e.to_string())?;
                 while let Some(r) = rows.next().map_err(|e| e.to_string())? {
                     ins.execute(params![r.get::<_, i64>(0).unwrap(), r.get::<_, String>(1).unwrap()]).map_err(|e| e.to_string())?;

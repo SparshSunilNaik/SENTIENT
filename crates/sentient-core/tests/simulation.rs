@@ -137,7 +137,10 @@ fn citizens_follow_daily_routines_and_move() {
     advance_to(&mut w, 11, 0);
     let moved = w.citizens.iter().zip(start.iter()).filter(|(c, s)| (c.x, c.y) != **s).count();
     assert!(moved * 2 > w.population() as usize, "only {moved} citizens are away from home at 11:00");
-    let employed: Vec<&Citizen> = w.active_citizens().filter(|c| c.job.as_ref().map(|j| j.shift_start <= 9 * 60 && j.shift_end >= 12 * 60).unwrap_or(false)).collect();
+    let employed: Vec<&Citizen> = w
+        .active_citizens()
+        .filter(|c| c.job.as_ref().map(|j| j.shift_start <= 9 * 60 && j.shift_end >= 12 * 60).unwrap_or(false))
+        .collect();
     let working = employed.iter().filter(|c| c.activity.kind == ActionKind::Work).count();
     assert!(working * 10 >= employed.len() * 7, "only {working}/{} day-shift workers at work at 11:00", employed.len());
     advance_to(&mut w, 3, 0);
@@ -209,7 +212,10 @@ fn personality_changes_measured_behaviour() {
             w.step();
             social_minutes += w
                 .active_citizens()
-                .filter(|c| matches!(c.activity.kind, ActionKind::Socialize | ActionKind::VisitFriend | ActionKind::Meetup | ActionKind::EatOut) && matches!(c.activity.phase, Phase::Perform { .. }))
+                .filter(|c| {
+                    matches!(c.activity.kind, ActionKind::Socialize | ActionKind::VisitFriend | ActionKind::Meetup | ActionKind::EatOut)
+                        && matches!(c.activity.phase, Phase::Perform { .. })
+                })
                 .count() as u64;
             if w.clock().minute_of_day == 0 {
                 interactions += w.stats.back().map(|s| s.interactions as u64).unwrap_or(0);
@@ -257,9 +263,11 @@ fn memories_are_bounded_and_salience_ranked() {
 #[test]
 fn relationships_evolve_persist_and_influence_decisions() {
     let mut w = world(66, 60);
-    let friends0 = w.active_citizens().map(|c| c.relations.values().filter(|r| r.is_friend() && r.bond == Bond::None).count()).sum::<usize>();
+    let friends0 =
+        w.active_citizens().map(|c| c.relations.values().filter(|r| r.is_friend() && r.bond == Bond::None).count()).sum::<usize>();
     w.run_days(12);
-    let friends1 = w.active_citizens().map(|c| c.relations.values().filter(|r| r.is_friend() && r.bond == Bond::None).count()).sum::<usize>();
+    let friends1 =
+        w.active_citizens().map(|c| c.relations.values().filter(|r| r.is_friend() && r.bond == Bond::None).count()).sum::<usize>();
     assert!(friends1 > friends0 + 10, "friendships did not form: {friends0} -> {friends1}");
     // Persist across save/restore.
     let restored = World::from_json(&w.to_json()).unwrap();
@@ -352,7 +360,8 @@ fn blocked_buildings_do_not_freeze_the_simulation() {
     let mut w = world(99, 50);
     w.step_n(200);
     // Block every café and one home.
-    let targets: Vec<BuildingId> = w.buildings.iter().filter(|b| matches!(b.kind, BuildingKind::Cafe | BuildingKind::Grocery)).map(|b| b.id).collect();
+    let targets: Vec<BuildingId> =
+        w.buildings.iter().filter(|b| matches!(b.kind, BuildingKind::Cafe | BuildingKind::Grocery)).map(|b| b.id).collect();
     for t in &targets {
         apply(&mut w, Mode::God, &Intervention::SetBlocked { building: *t, blocked: true }).unwrap();
     }
@@ -385,7 +394,10 @@ fn chronicle_reports_only_recorded_events() {
             for id in &a.event_ids {
                 let e = w.event(*id).expect("article cites an event that does not exist");
                 assert_eq!(e.tick / TICKS_PER_DAY, ed.day, "article cites an event from another day");
-                assert!(a.body.contains(&e.text) || a.body.contains(e.text.split('.').next().unwrap()), "article body does not reflect its event");
+                let quoted = a.body.contains(&e.text) || a.body.contains(e.text.split('.').next().unwrap());
+                // Grouped briefs summarise several events; each cited event's people must be named.
+                let named = !e.actors.is_empty() && e.actors.iter().all(|&c| a.body.contains(&w.citizens[c as usize].first_name));
+                assert!(quoted || named, "article body does not reflect event {}: {}", e.id, a.body);
             }
         }
     }
@@ -418,7 +430,7 @@ fn god_mode_building_and_residents() {
         assert_eq!(w.buildings.len(), before + 1);
         let pop = w.population();
         apply(&mut w, Mode::God, &Intervention::AddResidents { count: 4 }).unwrap();
-        assert!(w.population() >= pop + 1);
+        assert!(w.population() > pop);
     }
     w.run_days(1);
     assert_invariants(&w);

@@ -197,7 +197,8 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
             adjust(w, b, a, 0.06 + compat * 0.03, 0.04, 0.06);
             bump_social(w, a, 18.0);
             bump_social(w, b, 18.0);
-            let m = |who: &str| mem(MemoryKind::DeepTalk, vec![], building, 0.45, 0.4, format!("A long heart-to-heart with {who} at {place}"));
+            let m =
+                |who: &str| mem(MemoryKind::DeepTalk, vec![], building, 0.45, 0.4, format!("A long heart-to-heart with {who} at {place}"));
             let mut ma = m(&nb);
             ma.participants = vec![b];
             let mut mb = m(&na);
@@ -223,9 +224,22 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
             }
             let topic = argument_topic(w, a, b);
             let args = rel(w, a, b).map(|r| r.arguments).unwrap_or(1);
-            let importance = if family { 15 } else if args >= 3 { 38 } else { 22 };
-            let ev = w.emit(EventKind::Argument, importance, vec![a, b], building, None, None,
-                format!("{na} and {nb} argued about {topic} at {place}."));
+            let importance = if family {
+                15
+            } else if args >= 3 {
+                38
+            } else {
+                22
+            };
+            let ev = w.emit(
+                EventKind::Argument,
+                importance,
+                vec![a, b],
+                building,
+                None,
+                None,
+                format!("{na} and {nb} argued about {topic} at {place}."),
+            );
             for (x, y, yn) in [(a, b, nb.clone()), (b, a, na.clone())] {
                 let mut m = mem(MemoryKind::Argument, vec![y], building, -0.7, 0.65, format!("Argued with {yn} about {topic}"));
                 m.event = Some(ev);
@@ -244,8 +258,15 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
             }
             let cb = &mut w.citizens[b as usize];
             cb.stress = (cb.stress - 0.08).max(0.0);
-            let ev = w.emit(EventKind::Helped, 34, vec![a, b], building, None, Some(moved),
-                format!("{na} helped {nb} through a hard patch with {}.", fmt_money(moved)));
+            let ev = w.emit(
+                EventKind::Helped,
+                34,
+                vec![a, b],
+                building,
+                None,
+                Some(moved),
+                format!("{na} helped {nb} through a hard patch with {}.", fmt_money(moved)),
+            );
             let mut mb = mem(MemoryKind::WasHelped, vec![a], building, 0.85, 0.8, format!("{na} helped me when money was tight"));
             mb.event = Some(ev);
             add_memory(w, b, mb);
@@ -271,8 +292,15 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
                     r.bond = Bond::Partner;
                     r.trust = (r.trust + 0.1).min(1.0);
                 }
-                let ev = w.emit(EventKind::Romance, 62, vec![a, b], building, None, None,
-                    format!("{na} and {nb} are now a couple, a romance that began at {place}."));
+                let ev = w.emit(
+                    EventKind::Romance,
+                    62,
+                    vec![a, b],
+                    building,
+                    None,
+                    None,
+                    format!("{na} and {nb} are now a couple, a romance that began at {place}."),
+                );
                 for (x, y, yn) in [(a, b, nb.clone()), (b, a, na.clone())] {
                     let mut m = mem(MemoryKind::Romance, vec![y], building, 0.95, 0.95, format!("Started seeing {yn}"));
                     m.event = Some(ev);
@@ -347,8 +375,15 @@ fn relation_milestone(
             && matches!(after_ab, "Friend" | "Close friend"));
     if friend_now && !matches!(before_ab, "Friend" | "Close friend") || friend_now && !matches!(before_ba, "Friend" | "Close friend") {
         let close = after_ab == "Close friend" && after_ba == "Close friend";
-        let ev = w.emit(EventKind::Friendship, if close { 36 } else { 26 }, vec![a, b], building, None, None,
-            if close { format!("{na} and {nb} have become close friends.") } else { format!("{na} and {nb} have become friends.") });
+        let ev = w.emit(
+            EventKind::Friendship,
+            if close { 36 } else { 26 },
+            vec![a, b],
+            building,
+            None,
+            None,
+            if close { format!("{na} and {nb} have become close friends.") } else { format!("{na} and {nb} have become friends.") },
+        );
         for (x, y, yn) in [(a, b, nb.clone()), (b, a, na.clone())] {
             let mut m = mem(MemoryKind::BecameFriends, vec![y], building, 0.7, 0.55, format!("Became friends with {yn}"));
             m.event = Some(ev);
@@ -357,8 +392,15 @@ fn relation_milestone(
         }
     }
     if (after_ab == "Rival" && before_ab != "Rival") || (after_ba == "Rival" && before_ba != "Rival") {
-        let ev = w.emit(EventKind::Rivalry, 46, vec![a, b], building, None, None,
-            format!("Bad blood: {na} and {nb} are now open rivals after repeated clashes."));
+        let ev = w.emit(
+            EventKind::Rivalry,
+            46,
+            vec![a, b],
+            building,
+            None,
+            None,
+            format!("Bad blood: {na} and {nb} are now open rivals after repeated clashes."),
+        );
         for (x, y, yn) in [(a, b, nb.clone()), (b, a, na.clone())] {
             let mut m = mem(MemoryKind::BecameRivals, vec![y], building, -0.85, 0.85, format!("{yn} and I can't stand each other"));
             m.event = Some(ev);
@@ -457,7 +499,9 @@ fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) 
         .iter()
         .filter(|(&v, _)| {
             let bl = &w.buildings[v as usize];
-            bl.business.map(|bz| w.businesses[bz as usize].status == BizStatus::Open && w.businesses[bz as usize].kind.social_venue()).unwrap_or(false)
+            bl.business
+                .map(|bz| w.businesses[bz as usize].status == BizStatus::Open && w.businesses[bz as usize].kind.social_venue())
+                .unwrap_or(false)
         })
         .max_by(|x, y| x.1.partial_cmp(y.1).unwrap_or(std::cmp::Ordering::Equal).then(y.0.cmp(x.0)))
         .map(|(&v, _)| v)
@@ -468,7 +512,11 @@ fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) 
                 .filter(|bz| bz.status == BizStatus::Open && matches!(bz.kind, BizKind::Cafe | BizKind::Bar | BizKind::Park))
                 .map(|bz| bz.building)
                 .collect();
-            if opts.is_empty() { None } else { Some(opts[w.rng.usize(opts.len())]) }
+            if opts.is_empty() {
+                None
+            } else {
+                Some(opts[w.rng.usize(opts.len())])
+            }
         });
     let Some(venue) = venue else { return };
     let bz = w.buildings[venue as usize].business.map(|x| w.businesses[x as usize].kind).unwrap_or(BizKind::Park);
@@ -485,11 +533,21 @@ fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) 
             .unwrap_or(0)
     };
     let late_shift = |c: CitizenId| -> Option<u32> {
-        w.citizens[c as usize].job.as_ref().filter(|j| j.shift_end >= 22 * 60 && (!weekend || w.businesses[j.business as usize].kind.open_weekends())).map(|j| j.shift_start)
+        w.citizens[c as usize]
+            .job
+            .as_ref()
+            .filter(|j| j.shift_end >= 22 * 60 && (!weekend || w.businesses[j.business as usize].kind.open_weekends()))
+            .map(|j| j.shift_start)
     };
     let earliest = busy_until(a).max(busy_until(b)).max(open + 30).max(if weekend { 11 * 60 } else { 16 * 60 });
-    let latest_end = [late_shift(a), late_shift(b)].iter().flatten().map(|s| s.saturating_sub(120)).min().unwrap_or(22 * 60).min(close.saturating_sub(75));
-    let (start_min, end_min) = if let Some(_) = [late_shift(a), late_shift(b)].iter().flatten().next() {
+    let latest_end = [late_shift(a), late_shift(b)]
+        .iter()
+        .flatten()
+        .map(|s| s.saturating_sub(120))
+        .min()
+        .unwrap_or(22 * 60)
+        .min(close.saturating_sub(75));
+    let (start_min, end_min) = if [late_shift(a), late_shift(b)].iter().flatten().next().is_some() {
         (open.max(10 * 60) + 30, latest_end)
     } else {
         (earliest, latest_end)
@@ -510,7 +568,7 @@ fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) 
 
 /// Resolve meetups whose window has passed: kept, broken, or mutually forgotten.
 pub fn check_commitments(w: &mut World, clock: &Clock) {
-    if clock.minute % 5 != 0 {
+    if !clock.minute.is_multiple_of(5) {
         return;
     }
     let now = w.tick;
@@ -548,13 +606,31 @@ pub fn check_commitments(w: &mut World, clock: &Clock) {
             (true, false) | (false, true) => {
                 let (waiter, flake) = if a_ok { (a, b) } else { (b, a) };
                 let (wn, fname) = (w.citizens[waiter as usize].name(), w.citizens[flake as usize].name());
-                let times = w.citizens[waiter as usize].memories.iter().filter(|m| m.kind == MemoryKind::StoodUp && m.participants.contains(&flake)).count();
+                let times = w.citizens[waiter as usize]
+                    .memories
+                    .iter()
+                    .filter(|m| m.kind == MemoryKind::StoodUp && m.participants.contains(&flake))
+                    .count();
                 let blow = 0.12 + times as f32 * 0.08;
                 adjust(w, waiter, flake, -blow, -0.15, 0.0);
                 adjust(w, flake, waiter, -0.01, 0.0, 0.0);
-                let ev = w.emit(EventKind::StoodUp, if times >= 1 { 40 } else { 28 }, vec![waiter, flake], Some(venue), None, None,
-                    format!("{wn} waited at {vname}, but {fname} never showed up{}.", if times >= 1 { " — again" } else { "" }));
-                let mut m = mem(MemoryKind::StoodUp, vec![flake], Some(venue), -0.6, 0.6 + times as f32 * 0.15, format!("{fname} stood me up at {vname}"));
+                let ev = w.emit(
+                    EventKind::StoodUp,
+                    if times >= 1 { 40 } else { 28 },
+                    vec![waiter, flake],
+                    Some(venue),
+                    None,
+                    None,
+                    format!("{wn} waited at {vname}, but {fname} never showed up{}.", if times >= 1 { " — again" } else { "" }),
+                );
+                let mut m = mem(
+                    MemoryKind::StoodUp,
+                    vec![flake],
+                    Some(venue),
+                    -0.6,
+                    0.6 + times as f32 * 0.15,
+                    format!("{fname} stood me up at {vname}"),
+                );
                 m.event = Some(ev);
                 add_memory(w, waiter, m);
                 let c = &mut w.citizens[waiter as usize];
@@ -591,7 +667,7 @@ fn argument_topic(w: &mut World, a: CitizenId, b: CitizenId) -> String {
     }
     if let Some(z) = ca.relations.iter().find(|(_, r)| r.is_rival()).map(|(z, _)| *z) {
         if z != b {
-            topics.push(format!("{}", w.citizens[z as usize].first_name));
+            topics.push(w.citizens[z as usize].first_name.to_string());
         }
     }
     topics.push(format!("the price of rent in {}", w.town));
@@ -599,7 +675,14 @@ fn argument_topic(w: &mut World, a: CitizenId, b: CitizenId) -> String {
     topics.swap_remove(i)
 }
 
-fn dialogue(w: &mut World, a: CitizenId, b: CitizenId, outcome: Outcome, building: Option<BuildingId>, clock: &Clock) -> (&'static str, String) {
+fn dialogue(
+    w: &mut World,
+    a: CitizenId,
+    b: CitizenId,
+    outcome: Outcome,
+    building: Option<BuildingId>,
+    clock: &Clock,
+) -> (&'static str, String) {
     let ca = &w.citizens[a as usize];
     let cb = &w.citizens[b as usize];
     let an = ca.first_name.clone();
@@ -618,7 +701,10 @@ fn dialogue(w: &mut World, a: CitizenId, b: CitizenId, outcome: Outcome, buildin
                     WeatherKind::Fog => format!("{an}: \"Couldn't see the end of the street this morning.\""),
                     WeatherKind::Cloudy => format!("{an}: \"Grey skies, but at least it's dry.\""),
                 },
-                format!("{an}: \"How's {}, {bn}?\"", cb.job.as_ref().map(|j| w.businesses[j.business as usize].name.clone()).unwrap_or_else(|| "the job hunt".into())),
+                format!(
+                    "{an}: \"How's {}, {bn}?\"",
+                    cb.job.as_ref().map(|j| w.businesses[j.business as usize].name.clone()).unwrap_or_else(|| "the job hunt".into())
+                ),
             ];
             if let Some(j) = &ca.job {
                 opts.push(format!("{an}: \"Long shift at {} today. I could sleep for a week.\"", w.businesses[j.business as usize].name));
@@ -626,7 +712,12 @@ fn dialogue(w: &mut World, a: CitizenId, b: CitizenId, outcome: Outcome, buildin
             if clock.hour < 11 {
                 opts.push(format!("{an}: \"Morning, {bn}! You're up early.\""));
             }
-            if let Some(ev) = w.recent_events.iter().rev().find(|e| matches!(e.kind, EventKind::BusinessOpened | EventKind::BusinessClosed | EventKind::Romance)) {
+            if let Some(ev) = w
+                .recent_events
+                .iter()
+                .rev()
+                .find(|e| matches!(e.kind, EventKind::BusinessOpened | EventKind::BusinessClosed | EventKind::Romance))
+            {
                 opts.push(format!("{an}: \"Did you hear? {}\"", ev.text));
             }
             if let Some(bd) = building {
@@ -636,7 +727,16 @@ fn dialogue(w: &mut World, a: CitizenId, b: CitizenId, outcome: Outcome, buildin
         }
         Outcome::Deep => {
             let opts = vec![
-                format!("{an} confided in {bn} about {}.", if ca.stress > 0.5 { "money worries" } else if ca.goals.iter().any(|g| g.kind == GoalKind::OpenBusiness) { "dreams of opening a shop" } else { "where life is heading" }),
+                format!(
+                    "{an} confided in {bn} about {}.",
+                    if ca.stress > 0.5 {
+                        "money worries"
+                    } else if ca.goals.iter().any(|g| g.kind == GoalKind::OpenBusiness) {
+                        "dreams of opening a shop"
+                    } else {
+                        "where life is heading"
+                    }
+                ),
                 format!("{an} and {bn} talked for hours about family and old friends."),
                 format!("{an}: \"I've never told anyone this, {bn}, but...\""),
             ];

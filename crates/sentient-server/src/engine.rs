@@ -38,25 +38,52 @@ pub enum Request {
     Building(u32),
     Economy,
     Society(f32),
-    Chronicle { before: Option<u64>, limit: i64 },
+    Chronicle {
+        before: Option<u64>,
+        limit: i64,
+    },
     Edition(u64),
-    Events { q: Option<String>, kind: Option<String>, min: i64, citizen: Option<u32>, building: Option<u32>, before: Option<i64>, limit: i64 },
+    Events {
+        q: Option<String>,
+        kind: Option<String>,
+        min: i64,
+        citizen: Option<u32>,
+        building: Option<u32>,
+        before: Option<i64>,
+        limit: i64,
+    },
     Event(i64),
     Metrics,
     Pause(bool),
     Speed(usize),
     SetMode(Mode),
     Intervene(Intervention),
-    Experiment { intervention: Intervention, days: u32 },
+    Experiment {
+        intervention: Intervention,
+        days: u32,
+    },
     Save(String),
     Snapshots,
-    BranchFrom { snapshot: Option<i64>, label: String },
+    BranchFrom {
+        snapshot: Option<i64>,
+        label: String,
+    },
     Worlds,
     OpenWorld(String),
-    NewWorld { name: String, seed: u64, population: u32 },
-    Compare { a: String, b: String },
+    NewWorld {
+        name: String,
+        seed: u64,
+        population: u32,
+    },
+    Compare {
+        a: String,
+        b: String,
+    },
     Export,
-    Import { bytes: Vec<u8>, name: String },
+    Import {
+        bytes: Vec<u8>,
+        name: String,
+    },
     Shutdown,
 }
 
@@ -143,7 +170,13 @@ pub fn create_world(data: &Path, name: &str, seed: u64, population: u32) -> Resu
 }
 
 impl Engine {
-    pub fn boot(data_dir: PathBuf, world_name: Option<String>, seed: u64, population: u32, frames: broadcast::Sender<Arc<String>>) -> Result<Engine, String> {
+    pub fn boot(
+        data_dir: PathBuf,
+        world_name: Option<String>,
+        seed: u64,
+        population: u32,
+        frames: broadcast::Sender<Arc<String>>,
+    ) -> Result<Engine, String> {
         std::fs::create_dir_all(worlds_dir(&data_dir)).map_err(|e| e.to_string())?;
         let name = world_name.or_else(|| read_active(&data_dir)).unwrap_or_else(|| "main".to_string());
         if !valid_name(&name) {
@@ -232,7 +265,7 @@ impl Engine {
         if self.last_save.elapsed() >= MIN_DAILY_SAVE_GAP {
             self.save("auto", "");
         }
-        if self.world.day() % 7 == 0 {
+        if self.world.day().is_multiple_of(7) {
             match self.store.apply_retention(self.world.day()) {
                 Ok(n) if n > 0 => info!("retention removed {n} old minor events"),
                 Err(e) => error!("retention failed: {e}"),
@@ -581,7 +614,8 @@ impl Engine {
         if !issues.is_empty() {
             return Err(format!("imported world failed validation: {}", issues[0]));
         }
-        let name = if valid_name(name) && !world_path(&self.data_dir, name).exists() { name.to_string() } else { self.unique_name("imported") };
+        let name =
+            if valid_name(name) && !world_path(&self.data_dir, name).exists() { name.to_string() } else { self.unique_name("imported") };
         let mut store = Store::open(&world_path(&self.data_dir, &name))?;
         store.insert_events(&world.recent_events.iter().cloned().collect::<Vec<_>>())?;
         for ed in world.chronicle.iter() {

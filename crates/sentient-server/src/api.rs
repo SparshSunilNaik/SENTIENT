@@ -40,7 +40,10 @@ fn respond(r: Result<Reply, String>) -> Response {
     match r {
         Ok(Reply::Json(v)) => Json(v).into_response(),
         Ok(Reply::Bytes(b, name)) => (
-            [(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))],
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+                (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            ],
             b,
         )
             .into_response(),
@@ -93,48 +96,98 @@ pub fn router(state: AppState) -> Router {
         .route("/api/frame", get(|State(s): State<AppState>| go(s, Request::Frame)))
         .route("/api/summary", get(|State(s): State<AppState>| go(s, Request::Summary)))
         .route("/api/metrics", get(|State(s): State<AppState>| go(s, Request::Metrics)))
-        .route("/api/citizens", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Citizens(q.get("q").cloned()))))
+        .route(
+            "/api/citizens",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Citizens(q.get("q").cloned()))),
+        )
         .route("/api/citizen/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Citizen(id))))
         .route("/api/building/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Building(id))))
         .route("/api/economy", get(|State(s): State<AppState>| go(s, Request::Economy)))
-        .route("/api/society", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Society(qp(&q, "min").unwrap_or(0.15)))))
-        .route("/api/chronicle", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Chronicle { before: qp(&q, "before"), limit: qp(&q, "limit").unwrap_or(60) })))
+        .route(
+            "/api/society",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+                go(s, Request::Society(qp(&q, "min").unwrap_or(0.15)))
+            }),
+        )
+        .route(
+            "/api/chronicle",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+                go(s, Request::Chronicle { before: qp(&q, "before"), limit: qp(&q, "limit").unwrap_or(60) })
+            }),
+        )
         .route("/api/chronicle/{day}", get(|State(s): State<AppState>, Path(day): Path<u64>| go(s, Request::Edition(day))))
-        .route("/api/events", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
-            let req = Request::Events {
-                q: q.get("q").cloned(), kind: q.get("kind").cloned(), min: qp(&q, "min").unwrap_or(0),
-                citizen: qp(&q, "citizen"), building: qp(&q, "building"), before: qp(&q, "before"), limit: qp(&q, "limit").unwrap_or(100),
-            };
-            go(s, req)
-        }))
+        .route(
+            "/api/events",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+                let req = Request::Events {
+                    q: q.get("q").cloned(),
+                    kind: q.get("kind").cloned(),
+                    min: qp(&q, "min").unwrap_or(0),
+                    citizen: qp(&q, "citizen"),
+                    building: qp(&q, "building"),
+                    before: qp(&q, "before"),
+                    limit: qp(&q, "limit").unwrap_or(100),
+                };
+                go(s, req)
+            }),
+        )
         .route("/api/event/{id}", get(|State(s): State<AppState>, Path(id): Path<i64>| go(s, Request::Event(id))))
-        .route("/api/control", post(|State(s): State<AppState>, Json(b): Json<ControlBody>| async move {
-            let req = match b.action.as_str() {
-                "pause" => Request::Pause(true),
-                "resume" => Request::Pause(false),
-                "speed" => Request::Speed(b.speed.unwrap_or(1)),
-                _ => return respond(Err("unknown action".into())),
-            };
-            go(s, req).await
-        }))
+        .route(
+            "/api/control",
+            post(|State(s): State<AppState>, Json(b): Json<ControlBody>| async move {
+                let req = match b.action.as_str() {
+                    "pause" => Request::Pause(true),
+                    "resume" => Request::Pause(false),
+                    "speed" => Request::Speed(b.speed.unwrap_or(1)),
+                    _ => return respond(Err("unknown action".into())),
+                };
+                go(s, req).await
+            }),
+        )
         .route("/api/mode", post(|State(s): State<AppState>, Json(b): Json<ModeBody>| go(s, Request::SetMode(b.mode))))
         .route("/api/intervene", post(|State(s): State<AppState>, Json(iv): Json<Intervention>| go(s, Request::Intervene(iv))))
-        .route("/api/experiment", post(|State(s): State<AppState>, Json(b): Json<ExperimentBody>| go(s, Request::Experiment { intervention: b.intervention, days: b.days.unwrap_or(14) })))
+        .route(
+            "/api/experiment",
+            post(|State(s): State<AppState>, Json(b): Json<ExperimentBody>| {
+                go(s, Request::Experiment { intervention: b.intervention, days: b.days.unwrap_or(14) })
+            }),
+        )
         .route("/api/snapshots", get(|State(s): State<AppState>| go(s, Request::Snapshots)))
         .route("/api/save", post(|State(s): State<AppState>, Json(b): Json<LabelBody>| go(s, Request::Save(b.label.unwrap_or_default()))))
-        .route("/api/branch", post(|State(s): State<AppState>, Json(b): Json<LabelBody>| go(s, Request::BranchFrom { snapshot: b.snapshot, label: b.label.unwrap_or_default() })))
-        .route("/api/worlds", get(|State(s): State<AppState>| go(s, Request::Worlds)).post(|State(s): State<AppState>, Json(b): Json<NewWorldBody>| {
-            let seed = b.seed.as_deref().and_then(|x| x.trim().parse::<u64>().ok()).unwrap_or_else(crate::random_seed);
-            go(s, Request::NewWorld { name: b.name, seed, population: b.population.unwrap_or(50) })
-        }))
+        .route(
+            "/api/branch",
+            post(|State(s): State<AppState>, Json(b): Json<LabelBody>| {
+                go(s, Request::BranchFrom { snapshot: b.snapshot, label: b.label.unwrap_or_default() })
+            }),
+        )
+        .route(
+            "/api/worlds",
+            get(|State(s): State<AppState>| go(s, Request::Worlds)).post(|State(s): State<AppState>, Json(b): Json<NewWorldBody>| {
+                let seed = b.seed.as_deref().and_then(|x| x.trim().parse::<u64>().ok()).unwrap_or_else(crate::random_seed);
+                go(s, Request::NewWorld { name: b.name, seed, population: b.population.unwrap_or(50) })
+            }),
+        )
         .route("/api/worlds/{name}/open", post(|State(s): State<AppState>, Path(n): Path<String>| go(s, Request::OpenWorld(n))))
-        .route("/api/compare", get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| go(s, Request::Compare { a: q.get("a").cloned().unwrap_or_default(), b: q.get("b").cloned().unwrap_or_default() })))
+        .route(
+            "/api/compare",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+                go(s, Request::Compare { a: q.get("a").cloned().unwrap_or_default(), b: q.get("b").cloned().unwrap_or_default() })
+            }),
+        )
         .route("/api/export", get(|State(s): State<AppState>| go(s, Request::Export)))
-        .route("/api/import", post(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>, body: Bytes| go(s, Request::Import { bytes: body.to_vec(), name: q.get("name").cloned().unwrap_or_default() })))
-        .route("/api/shutdown", post(|State(s): State<AppState>| async move {
-            s.shutdown.notify_one();
-            Json(json!({"ok": true, "message": "Saving and shutting down"}))
-        }))
+        .route(
+            "/api/import",
+            post(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>, body: Bytes| {
+                go(s, Request::Import { bytes: body.to_vec(), name: q.get("name").cloned().unwrap_or_default() })
+            }),
+        )
+        .route(
+            "/api/shutdown",
+            post(|State(s): State<AppState>| async move {
+                s.shutdown.notify_one();
+                Json(json!({"ok": true, "message": "Saving and shutting down"}))
+            }),
+        )
         .route("/ws", get(ws_handler))
         .fallback(static_handler)
         .with_state(state)

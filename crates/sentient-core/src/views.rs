@@ -85,13 +85,9 @@ pub fn frame(w: &World) -> Value {
         .map(|b| match b.business {
             Some(z) => {
                 let bz = &w.businesses[z as usize];
-                if bz.kind.is_public() && bz.kind == BizKind::Park {
-                    1
-                } else if bz.is_open_at(clock.minute_of_day, clock.is_weekend()) && (staffed_now(w, z) || bz.kind.is_public()) {
-                    1
-                } else {
-                    0
-                }
+                let open = bz.kind == BizKind::Park
+                    || (bz.is_open_at(clock.minute_of_day, clock.is_weekend()) && (staffed_now(w, z) || bz.kind.is_public()));
+                u8::from(open)
             }
             None => 0,
         })
@@ -107,7 +103,7 @@ pub fn frame(w: &World) -> Value {
         "tick": now, "clock": clock_json(&clock), "daylight": daylight(clock.minute_of_day, clock.season),
         "weather": {"kind": w.weather.kind.label(), "temp": w.weather.temperature, "intensity": w.weather.intensity},
         "c": cs, "occ": occ, "open": open, "talk": talk, "pop": w.population(),
-        "buildingsVersion": w.buildings.len(),
+        "buildingsVersion": w.buildings.iter().fold(w.buildings.len() as u64, |h, b| h.wrapping_mul(31).wrapping_add(b.kind as u64 * 2 + b.blocked as u64)),
     })
 }
 
@@ -143,29 +139,33 @@ pub fn citizen_detail(w: &World, id: CitizenId) -> Option<Value> {
     });
     let relations: Vec<Value> = rels.iter().take(40).map(|(&o, r)| rel_json(w, o, r)).collect();
     let mut mems: Vec<&Memory> = c.memories.iter().collect();
-    mems.sort_by(|a, b| b.tick.cmp(&a.tick));
+    mems.sort_by_key(|m| std::cmp::Reverse(m.tick));
     let memories: Vec<Value> = mems
         .iter()
-        .map(|m| json!({
-            "tick": m.tick, "day": m.tick / TICKS_PER_DAY, "kind": format!("{:?}", m.kind), "summary": m.summary,
-            "valence": m.valence, "salience": m.salience, "strength": m.strength(w.tick),
-            "participants": m.participants.iter().map(|&p| json!({"id": p, "name": w.citizens[p as usize].name()})).collect::<Vec<_>>(),
-            "place": bname(w, m.location), "event": m.event, "recalls": m.recalls,
-        }))
+        .map(|m| {
+            json!({
+                "tick": m.tick, "day": m.tick / TICKS_PER_DAY, "kind": format!("{:?}", m.kind), "summary": m.summary,
+                "valence": m.valence, "salience": m.salience, "strength": m.strength(w.tick),
+                "participants": m.participants.iter().map(|&p| json!({"id": p, "name": w.citizens[p as usize].name()})).collect::<Vec<_>>(),
+                "place": bname(w, m.location), "event": m.event, "recalls": m.recalls,
+            })
+        })
         .collect();
     let decisions: Vec<Value> = c
         .decisions
         .iter()
         .rev()
-        .map(|d| json!({
-            "tick": d.tick, "time": Clock::at(d.tick).label(), "chosen": d.chosen.label(), "target": bname(w, d.target),
-            "constraints": d.constraints,
-            "candidates": d.candidates.iter().map(|k| json!({
-                "action": k.action.label(), "target": bname(w, k.target), "score": k.score,
-                "partner": k.partner.map(|p| w.citizens[p as usize].name()),
-                "factors": k.factors.iter().map(|f| json!([f.name, f.value])).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-        }))
+        .map(|d| {
+            json!({
+                "tick": d.tick, "time": Clock::at(d.tick).label(), "chosen": d.chosen.label(), "target": bname(w, d.target),
+                "constraints": d.constraints,
+                "candidates": d.candidates.iter().map(|k| json!({
+                    "action": k.action.label(), "target": bname(w, k.target), "score": k.score,
+                    "partner": k.partner.map(|p| w.citizens[p as usize].name()),
+                    "factors": k.factors.iter().map(|f| json!([f.name, f.value])).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            })
+        })
         .collect();
     let timeline: Vec<Value> = c.timeline.iter().rev().filter_map(|e| w.event(*e)).map(event_json).collect();
     let job = c.job.as_ref().map(|j| {
@@ -183,7 +183,8 @@ pub fn citizen_detail(w: &World, id: CitizenId) -> Option<Value> {
         .iter()
         .map(|cm| json!({"with": cm.with, "withName": w.citizens[cm.with as usize].name(), "place": bname(w, Some(cm.building)), "at": Clock::at(cm.at_tick).label(), "arrived": cm.arrived}))
         .collect();
-    let household: Vec<Value> = h.members.iter().filter(|&&m| m != id).map(|&m| json!({"id": m, "name": w.citizens[m as usize].name()})).collect();
+    let household: Vec<Value> =
+        h.members.iter().filter(|&&m| m != id).map(|&m| json!({"id": m, "name": w.citizens[m as usize].name()})).collect();
     let rent = h.home.map(|b| (w.buildings[b as usize].rent as f32 * w.config.rent_multiplier) as Money).unwrap_or(0);
     let important: Vec<Value> = recall(c, None, None, w.tick, 3).iter().map(|m| json!(m.summary)).collect();
     let a = &c.appearance;
@@ -216,7 +217,11 @@ pub fn building_detail(w: &World, id: BuildingId) -> Option<Value> {
     let occupants: Vec<Value> = w
         .occupancy
         .get(id as usize)
-        .map(|o| o.iter().map(|&c| json!({"id": c, "name": w.citizens[c as usize].name(), "activity": w.citizens[c as usize].activity.kind.label()})).collect())
+        .map(|o| {
+            o.iter()
+                .map(|&c| json!({"id": c, "name": w.citizens[c as usize].name(), "activity": w.citizens[c as usize].activity.kind.label()}))
+                .collect()
+        })
         .unwrap_or_default();
     let residents: Vec<Value> = b
         .households

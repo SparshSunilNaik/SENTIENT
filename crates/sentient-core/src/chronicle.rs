@@ -50,10 +50,7 @@ pub fn describe(p: &Personality) -> String {
         (p.ambition, "ambitious", "content"),
         (p.sociability, "sociable", "private"),
     ];
-    let mut v: Vec<(f32, &str)> = traits
-        .iter()
-        .map(|(x, hi, lo)| ((x - 0.5).abs(), if *x >= 0.5 { *hi } else { *lo }))
-        .collect();
+    let mut v: Vec<(f32, &str)> = traits.iter().map(|(x, hi, lo)| ((x - 0.5).abs(), if *x >= 0.5 { *hi } else { *lo })).collect();
     v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     format!("{} and {}", v[0].1, v[1].1)
 }
@@ -71,18 +68,30 @@ fn article_for(w: &World, e: &Event) -> Article {
         EventKind::BusinessOpened => {
             let owner = a0.map(|c| &w.citizens[c as usize]);
             let kind = e.business.map(|b| w.businesses[b as usize].kind.label().to_lowercase()).unwrap_or_default();
-            let same = e.business.map(|b| {
-                let k = w.businesses[b as usize].kind;
-                w.businesses.iter().filter(|x| x.kind == k && x.status == BizStatus::Open).count()
-            }).unwrap_or(0);
+            let same = e
+                .business
+                .map(|b| {
+                    let k = w.businesses[b as usize].kind;
+                    w.businesses.iter().filter(|x| x.kind == k && x.status == BizStatus::Open).count()
+                })
+                .unwrap_or(0);
             let h = match pick(e.id, 1, &["a", "b", "c"]) {
                 "a" => format!("Doors Open at {biz}"),
                 "b" => format!("{} Bets Savings on {biz}", owner.map(|o| o.first_name.clone()).unwrap_or_default()),
                 _ => format!("New {} Arrives on {}", kind, e.building.map(|b| street_of(&w.buildings[b as usize])).unwrap_or_default()),
             };
             let extra = owner
-                .map(|o| format!(" The founder, {}, {}, is known around town as {}. The town now has {} {}{} open.",
-                    o.name(), o.age, describe(&o.personality), same, kind, if same == 1 { "" } else { "s" }))
+                .map(|o| {
+                    format!(
+                        " The founder, {}, {}, is known around town as {}. The town now has {} {}{} open.",
+                        o.name(),
+                        o.age,
+                        describe(&o.personality),
+                        same,
+                        kind,
+                        if same == 1 { "" } else { "s" }
+                    )
+                })
                 .unwrap_or_default();
             ("Business", h, extra)
         }
@@ -112,32 +121,39 @@ fn article_for(w: &World, e: &Event) -> Article {
         EventKind::MovedIn => ("Society", format!("{} and {} Share a Roof", first(w, a0), first(w, a1)), String::new()),
         EventKind::Rivalry => {
             let args = a0.zip(a1).and_then(|(x, y)| w.citizens[x as usize].relations.get(&y)).map(|r| r.arguments).unwrap_or(0);
-            ("Society", format!("Feud Brewing Between {} and {}", first(w, a0), first(w, a1)),
-                if args > 0 { format!(" Neighbours have now witnessed {args} recorded arguments between the two.") } else { String::new() })
+            (
+                "Society",
+                format!("Feud Brewing Between {} and {}", first(w, a0), first(w, a1)),
+                if args > 0 { format!(" Neighbours have now witnessed {args} recorded arguments between the two.") } else { String::new() },
+            )
         }
         EventKind::Argument => ("Society", format!("Raised Voices at {place}"), String::new()),
         EventKind::Friendship => ("Society", format!("New Friends: {} and {}", first(w, a0), first(w, a1)), String::new()),
         EventKind::StoodUp => ("Society", format!("Left Waiting at {place}"), String::new()),
         EventKind::Helped => ("Society", "A Helping Hand".to_string(), String::new()),
-        EventKind::Evicted => ("Housing", format!("Eviction on {}", e.building.map(|b| street_of(&w.buildings[b as usize])).unwrap_or_default()), String::new()),
+        EventKind::Evicted => (
+            "Housing",
+            format!("Eviction on {}", e.building.map(|b| street_of(&w.buildings[b as usize])).unwrap_or_default()),
+            String::new(),
+        ),
         EventKind::Relocated => ("Housing", "Moving Day".to_string(), String::new()),
-        EventKind::Arrival => ("People", pick(e.id, 4, &["Welcome to Town", "New Faces in Town", "Newcomers Settle In"]).to_string(), String::new()),
+        EventKind::Arrival => {
+            ("People", pick(e.id, 4, &["Welcome to Town", "New Faces in Town", "Newcomers Settle In"]).to_string(), String::new())
+        }
         EventKind::Departure => ("People", format!("Farewell to {}", name(w, a0.unwrap_or(0))), String::new()),
         EventKind::Gathering => ("Community", format!("Crowds Gather at {place}"), String::new()),
         EventKind::Weather => ("Weather", pick(e.id, 5, &["Skies Turn", "Weather Watch", "Under the Clouds"]).to_string(), String::new()),
-        EventKind::Milestone => ("Milestones", pick(e.id, 6, &["A Town Milestone", "Marking the Moment", "By the Numbers"]).to_string(), String::new()),
-        EventKind::Intervention => ("Town Notice", "Official Notice".to_string(), " (This change was made by the observer, not by residents.)".to_string()),
+        EventKind::Milestone => {
+            ("Milestones", pick(e.id, 6, &["A Town Milestone", "Marking the Moment", "By the Numbers"]).to_string(), String::new())
+        }
+        EventKind::Intervention => {
+            ("Town Notice", "Official Notice".to_string(), " (This change was made by the observer, not by residents.)".to_string())
+        }
         EventKind::Birthday => ("People", format!("Happy Birthday, {}", first(w, a0)), String::new()),
         EventKind::WorldFounded => ("Milestones", format!("{} Is Founded", w.town), String::new()),
         _ => ("Around Town", e.kind.label().to_string(), String::new()),
     };
-    Article {
-        category: category.into(),
-        headline,
-        body: format!("{}{}", e.text, extra),
-        event_ids: vec![e.id],
-        importance: e.importance,
-    }
+    Article { category: category.into(), headline, body: format!("{}{}", e.text, extra), event_ids: vec![e.id], importance: e.importance }
 }
 
 fn first(w: &World, c: Option<CitizenId>) -> String {
@@ -151,7 +167,8 @@ pub fn build_edition(w: &World, day: u64) -> Edition {
     let mut events: Vec<&Event> = w.recent_events.iter().filter(|e| e.tick >= start && e.tick < end).collect();
     events.sort_by(|a, b| b.importance.cmp(&a.importance).then(a.id.cmp(&b.id)));
     let major: Vec<&Event> = events.iter().copied().filter(|e| e.importance >= 34).take(8).collect();
-    let minor: Vec<&Event> = events.iter().copied().filter(|e| e.importance >= 20 && e.importance < 34 && e.kind != EventKind::Intervention).take(10).collect();
+    let minor: Vec<&Event> =
+        events.iter().copied().filter(|e| e.importance >= 20 && e.importance < 34 && e.kind != EventKind::Intervention).take(10).collect();
     let clock = Clock::at(start + 12 * 60);
     let stats = w.stats.iter().rev().find(|s| s.day < day).cloned();
     let mut articles: Vec<Article> = major.iter().map(|e| article_for(w, e)).collect();
@@ -166,7 +183,7 @@ pub fn build_edition(w: &World, day: u64) -> Edition {
             event_ids: work.iter().flat_map(|a| a.event_ids.clone()).collect(),
             importance: work.iter().map(|a| a.importance).max().unwrap_or(40),
         });
-        articles.sort_by(|a, b| b.importance.cmp(&a.importance));
+        articles.sort_by_key(|a| std::cmp::Reverse(a.importance));
     }
     let lead = if !articles.is_empty() {
         articles.remove(0)
@@ -185,15 +202,33 @@ pub fn build_edition(w: &World, day: u64) -> Edition {
             importance: 10,
         }
     };
-    let briefs: Vec<Article> = minor.iter().map(|e| article_for(w, e)).collect();
+    // Group repetitive small items (new friendships) into a single brief.
+    let mut briefs: Vec<Article> = Vec::new();
+    let friendships: Vec<&&Event> = minor.iter().filter(|e| e.kind == EventKind::Friendship).collect();
+    if friendships.len() >= 3 {
+        let pairs: Vec<String> = friendships
+            .iter()
+            .map(|e| format!("{} and {}", first(w, e.actors.first().copied()), first(w, e.actors.get(1).copied())))
+            .collect();
+        briefs.push(Article {
+            category: "Society".into(),
+            headline: "New friendships".into(),
+            body: format!("{} new friendships formed: {}.", pairs.len(), pairs.join("; ")),
+            event_ids: friendships.iter().map(|e| e.id).collect(),
+            importance: 26,
+        });
+        briefs.extend(minor.iter().filter(|e| e.kind != EventKind::Friendship).map(|e| article_for(w, e)));
+    } else {
+        briefs.extend(minor.iter().map(|e| article_for(w, e)));
+    }
     let mut notes = Vec::new();
     if let Some(s) = &stats {
         let rate = if s.population > 0 { s.employed as f32 * 100.0 / (s.population - s.retired).max(1) as f32 } else { 0.0 };
         notes.push(format!("Population {} in {} households", s.population, s.households));
-        notes.push(format!("Employment {:.0}% · {} unemployed · {} retired", rate, s.unemployed, s.retired));
-        notes.push(format!("Average wage {}/hr · average rent {}/day", fmt_money(s.avg_wage), fmt_money(s.avg_rent)));
-        notes.push(format!("Meal price index {} · groceries {}", fmt_money(s.meal_price), fmt_money(s.grocery_price)));
-        notes.push(format!("{} open businesses · {} vacant homes", s.businesses_open, s.vacancies));
+        notes.push(format!("{:.0}% employment, {} unemployed, {} retired", rate, s.unemployed, s.retired));
+        notes.push(format!("Average wage {}/hr, average rent {}/day", fmt_money(s.avg_wage), fmt_money(s.avg_rent)));
+        notes.push(format!("A meal out costs {} on average; groceries {} a meal", fmt_money(s.meal_price), fmt_money(s.grocery_price)));
+        notes.push(format!("{} open businesses, {} vacant homes", s.businesses_open, s.vacancies));
     }
     Edition {
         day,
@@ -202,7 +237,7 @@ pub fn build_edition(w: &World, day: u64) -> Edition {
         lead,
         articles,
         briefs,
-        weather: format!("{} · {:.0}°C", w.weather.kind.label(), w.weather.temperature),
+        weather: format!("{}, {:.0}°C", w.weather.kind.label(), w.weather.temperature),
         notes,
     }
 }
@@ -224,7 +259,7 @@ pub fn biography(w: &World, cid: CitizenId) -> Vec<String> {
     paras.push(format!(
         "{} is {}, {} years old and {}{}. Friends would describe them as {}.",
         c.name(),
-        c.occupation(&w.businesses).to_lowercase().replacen("at ", "at ", 1),
+        c.occupation(&w.businesses).to_lowercase(),
         c.age,
         home.map(|h| format!("lives at {h}")).unwrap_or_else(|| "has no fixed address".into()),
         status,
