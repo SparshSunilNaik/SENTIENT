@@ -59,6 +59,7 @@ if (process.argv.includes('--atmosphere')) {
   await api('/api/mode', { mode: 'God' });
   await api('/api/intervene', { type: 'set_weather', weather: 'Rain' });
   await api('/api/control', { action: 'speed', speed: 3 });
+  await api('/api/control', { action: 'resume' });
   await page.waitForFunction(() => window.__frame && window.__frame.clock.hour >= 8 && window.__frame.clock.hour < 12, null, { timeout: 120000 });
   await api('/api/control', { action: 'speed', speed: 1 });
   await page.waitForTimeout(2500);
