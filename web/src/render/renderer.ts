@@ -29,6 +29,19 @@ const QUALITY: Record<Quality, { fps: number; dpr: number; particles: boolean }>
   low: { fps: 15, dpr: 1, particles: false },
 };
 
+interface StaticLayer {
+  canvas: HTMLCanvasElement | null;
+  geo: string;
+  lit: string;
+  cam: Camera | null;
+  size: [number, number];
+  builtAt: number;
+}
+
+function emptyLayer(): StaticLayer {
+  return { canvas: null, geo: '', lit: '', cam: null, size: [1, 1], builtAt: 0 };
+}
+
 const UMBRELLA = ['#C8473D', '#3F6FA8', '#F2C14E', '#2F8C8C', '#7C5BA6', '#E07B91', '#3E4A61', '#5E9A62'];
 
 export class CityRenderer {
@@ -70,10 +83,9 @@ export class CityRenderer {
   private fpsAcc: number[] = [];
   private lampGlow: HTMLCanvasElement | null = null;
   private resizeObs: ResizeObserver;
-  private staticCanvas: HTMLCanvasElement | null = null;
-  private staticKey = '';
-  private staticCam: Camera | null = null;
-  private staticSize: [number, number] = [1, 1];
+  /** Cached terrain and buildings: a day layer and a night layer (lit windows, lamp glow),
+   *  cross-faded each frame so changing light never forces a full redraw. */
+  private layers: { day: StaticLayer; night: StaticLayer } = { day: emptyLayer(), night: emptyLayer() };
   staticBuilds = 0;
   private worldVersion = 0;
   private season: Season = 'Spring';
@@ -351,16 +363,16 @@ export class CityRenderer {
     }
   }
 
-  /** Render terrain, buildings, trees and lights into an oversized cache at the current zoom. */
-  private buildStatic(night: number, hour: number, key: string) {
+  /** Render terrain, buildings, trees and (for the night layer) lights into an oversized cache at the current zoom. */
+  private buildLayer(L: StaticLayer, night: 0 | 1, hour: number, geo: string, lit: string) {
     const W = this.cssW;
     const H = this.cssH;
-    const cw = Math.round(W * 1.6);
-    const ch = Math.round(H * 1.6);
-    if (!this.staticCanvas || this.staticCanvas.width !== Math.round(cw * this.dpr) || this.staticCanvas.height !== Math.round(ch * this.dpr)) {
-      this.staticCanvas = makeCanvas(cw * this.dpr, ch * this.dpr);
+    const cw = Math.round(W * 1.5);
+    const ch = Math.round(H * 1.5);
+    if (!L.canvas || L.canvas.width !== Math.round(cw * this.dpr) || L.canvas.height !== Math.round(ch * this.dpr)) {
+      L.canvas = makeCanvas(cw * this.dpr, ch * this.dpr);
     }
-    const sc = this.staticCanvas;
+    const sc = L.canvas;
     const g = sc.getContext('2d')!;
     const z = this.cam.zoom;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -386,19 +398,19 @@ export class CityRenderer {
     for (const it of this.buildings) {
       const s = it.sprite;
       if (!visible(it.ax + s.ox, it.ay + s.oy, s.w, s.h)) continue;
-      items.push({ depth: it.depth, order: 1, s, ax: it.ax, ay: it.ay, lit: this.litLevel(it.b, hour, night) });
+      items.push({ depth: it.depth, order: 1, s, ax: it.ax, ay: it.ay, lit: night ? this.litLevel(it.b, hour, 1) : 0 });
     }
     for (const d of this.decor) {
       const s = d.sprite;
       if (!visible(d.ax + s.ox, d.ay + s.oy, s.w, s.h)) continue;
-      items.push({ depth: d.depth, order: 0, s, ax: d.ax, ay: d.ay, lit: night > 0.25 ? night : 0 });
+      items.push({ depth: d.depth, order: 0, s, ax: d.ax, ay: d.ay, lit: night });
     }
     items.sort((a, b) => a.depth - b.depth || a.order - b.order);
     for (const it of items) this.drawSprite(g, it.s, it.ax, it.ay, night, it.lit);
-    if (night > 0.3) {
+    if (night) {
       const glow = this.glowSprite();
       g.globalCompositeOperation = 'lighter';
-      g.globalAlpha = (night - 0.3) / 0.7;
+      g.globalAlpha = 1;
       for (const d of this.decor) {
         if (!d.lamp || !visible(d.ax - 40, d.ay - 80, 80, 80)) continue;
         g.drawImage(glow, d.ax - 30, d.ay - 63, 60, 60);
@@ -425,10 +437,48 @@ export class CityRenderer {
       }
       g.restore();
     }
-    this.staticKey = key;
-    this.staticCam = { ...this.cam };
-    this.staticSize = [cw, ch];
+    L.geo = geo;
+    L.lit = lit;
+    L.cam = { ...this.cam };
+    L.size = [cw, ch];
+    L.builtAt = performance.now();
     this.staticBuilds++;
+  }
+
+  /** Where a cached layer lands on screen at the current camera (it may be scaled mid-zoom). */
+  private placement(L: StaticLayer) {
+    const z = this.cam.zoom;
+    const k = z / L.cam!.zoom;
+    const [cw, ch] = L.size;
+    const x = this.cssW / 2 - (cw / 2) * k + (L.cam!.x - this.cam.x) * z;
+    const y = this.cssH / 2 - (ch / 2) * k + (L.cam!.y - this.cam.y) * z;
+    return { x, y, w: cw * k, h: ch * k };
+  }
+
+  /** Make sure a layer is usable for this frame, rebuilding it only when it must be. */
+  private ensureLayer(L: StaticLayer, night: 0 | 1, hour: number, geo: string, lit: string) {
+    const now = performance.now();
+    const zooming = !!this.camTarget && Math.abs(this.camTarget.zoom - this.cam.zoom) > 0.002;
+    let rebuild = !L.canvas || !L.cam || L.geo !== geo;
+    if (!rebuild) {
+      const p = this.placement(L);
+      const covered = p.x <= 0.5 && p.y <= 0.5 && p.x + p.w >= this.cssW - 0.5 && p.y + p.h >= this.cssH - 0.5;
+      const zoomChanged = Math.abs(L.cam!.zoom - this.cam.zoom) > 1e-4;
+      // Mid-zoom the cache is scaled instead of redrawn; it is redrawn once the zoom settles,
+      // or (at most a few times a second) if scaling no longer covers the screen.
+      if (!covered) rebuild = !zooming || now - L.builtAt > 150;
+      else if (zoomChanged) rebuild = !zooming;
+      // Windows switching on and off only refresh the night layer every couple of seconds.
+      else if (L.lit !== lit) rebuild = now - L.builtAt > 2500;
+    }
+    if (rebuild) this.buildLayer(L, night, hour, geo, lit);
+  }
+
+  private blitLayer(g: CanvasRenderingContext2D, L: StaticLayer, alpha: number) {
+    const p = this.placement(L);
+    g.globalAlpha = alpha;
+    g.drawImage(L.canvas!, p.x, p.y, p.w, p.h);
+    g.globalAlpha = 1;
   }
 
   private draw(now: number, dt: number) {
@@ -444,18 +494,21 @@ export class CityRenderer {
     g.drawImage(this.backdrop(night > 0.5), 0, 0, W, H);
     if (!this.world) return;
 
-    // Static layer: rebuild only when zoom, lighting or lit windows change, or the camera leaves the cached margin.
+    // Static layers: day and night caches cross-faded by the light level. They are redrawn
+    // only when the world, zoom or window size changes, the camera leaves the cached margin,
+    // or (night layer, throttled) when windows switch on or off.
     const nightBucket = Math.round(night * 25) / 25;
-    let litKey = '';
-    for (const it of this.buildings) litKey += this.litLevel(it.b, hour, nightBucket) * 4;
-    const key = `${z.toFixed(4)}|${nightBucket}|${litKey}|${this.worldVersion}|${this.dpr}|${W}x${H}`;
-    const sc = this.staticCam;
-    const drift = sc ? Math.max(Math.abs(sc.x - this.cam.x) * z, Math.abs(sc.y - this.cam.y) * z) : Infinity;
-    if (!this.staticCanvas || key !== this.staticKey || drift > Math.min(W, H) * 0.28) this.buildStatic(nightBucket, hour, key);
-    const [cw, ch] = this.staticSize;
-    const offX = W / 2 - cw / 2 + (this.staticCam!.x - this.cam.x) * z;
-    const offY = H / 2 - ch / 2 + (this.staticCam!.y - this.cam.y) * z;
-    g.drawImage(this.staticCanvas!, offX, offY, cw, ch);
+    const geo = `${this.worldVersion}|${this.dpr}|${W}x${H}`;
+    if (nightBucket < 0.98) {
+      this.ensureLayer(this.layers.day, 0, hour, geo, '');
+      this.blitLayer(g, this.layers.day, 1);
+    }
+    if (nightBucket > 0.02) {
+      let litKey = '';
+      for (const it of this.buildings) litKey += this.litLevel(it.b, hour, 1) * 4;
+      this.ensureLayer(this.layers.night, 1, hour, geo, litKey);
+      this.blitLayer(g, this.layers.night, nightBucket >= 0.98 ? 1 : nightBucket);
+    }
 
     g.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * (W / 2 - this.cam.x * z), this.dpr * (H / 2 - this.cam.y * z));
     const [vx0, vy0] = this.toWorld(0, 0);
