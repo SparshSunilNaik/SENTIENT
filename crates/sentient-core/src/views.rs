@@ -39,7 +39,7 @@ pub fn world_static(w: &World) -> Value {
         .collect();
     json!({
         "town": w.town, "seed": w.seed.to_string(), "width": w.map.width, "height": w.map.height,
-        "tiles": tiles, "decor": decor, "buildings": buildings, "citizens": citizens,
+        "tiles": tiles, "decor": decor, "buildings": buildings, "citizens": citizens, "districts": districts(w),
         "schema": w.schema,
     })
 }
@@ -51,6 +51,10 @@ fn building_summary(w: &World, b: &Building) -> Value {
         "x": b.x, "y": b.y, "w": b.w, "h": b.h, "floors": b.floors, "facing": format!("{:?}", b.facing),
         "door": [b.door.0, b.door.1], "access": [b.access.0, b.access.1], "style": b.style, "units": b.units,
         "business": b.business, "open": biz.map(|z| z.status == BizStatus::Open), "blocked": b.blocked,
+        "district": crate::community::building_district(w, b.id),
+        "construction": w.constructions.iter().find(|c| c.building == b.id).map(|c| json!({
+            "target": format!("{:?}", c.target), "name": c.target_name, "started": c.started_day, "finish": c.finish_day, "reason": c.reason,
+        })),
     })
 }
 
@@ -74,6 +78,14 @@ pub fn frame(w: &World) -> Value {
         }
         if c.activity.kind == ActionKind::Sleep && !traveling {
             flags |= 8;
+        }
+        if c.age < 13 {
+            flags |= 16;
+        } else if c.age < 18 {
+            flags |= 32;
+        }
+        if c.age >= 70 {
+            flags |= 64;
         }
         let mood = ((c.mood + 1.0) * 2.0).round().clamp(0.0, 4.0) as u32;
         cs.push(json!([c.id, c.x, c.y, c.activity.kind.code(), flags, mood, c.inside.map(|b| b as i64).unwrap_or(-1)]));
@@ -157,7 +169,7 @@ pub fn citizen_detail(w: &World, id: CitizenId) -> Option<Value> {
         .rev()
         .map(|d| {
             json!({
-                "tick": d.tick, "time": Clock::at(d.tick).label(), "chosen": d.chosen.label(), "target": bname(w, d.target),
+                "tick": d.tick, "time": Clock::at(d.tick).label(), "chosen": d.chosen.label(), "target": bname(w, d.target), "summary": d.summary,
                 "constraints": d.constraints,
                 "candidates": d.candidates.iter().map(|k| json!({
                     "action": k.action.label(), "target": bname(w, k.target), "score": k.score,
@@ -209,6 +221,21 @@ pub fn citizen_detail(w: &World, id: CitizenId) -> Option<Value> {
         "job": job, "goals": goals, "commitments": commitments, "relations": relations, "relationCount": c.relations.len(),
         "memories": memories, "decisions": decisions, "timeline": timeline, "biography": biography(w, id),
         "topOfMind": important, "daysUnemployed": c.days_unemployed, "pathFailures": c.path_failures,
+        "status": format!("{:?}", c.status), "stage": crate::lifecycle::stage_label(c.age), "bornDay": c.born_day, "diedDay": c.died_day,
+        "values": c.values, "interests": c.interests.iter().map(|i| i.label()).collect::<Vec<_>>(),
+        "ambitions": c.ambitions.iter().rev().map(|a| json!({
+            "kind": format!("{:?}", a.kind), "label": a.kind.label(), "status": format!("{:?}", a.status), "progress": a.progress,
+            "started": a.started_day, "deadline": a.deadline_day, "ended": a.ended_day, "reason": a.reason, "outcome": a.outcome,
+            "target": a.target_person.map(|t| w.citizens[t as usize].name()), "targetAmount": a.target_amount,
+        })).collect::<Vec<_>>(),
+        "beliefs": c.beliefs.iter().rev().map(|b| belief_json(w, b)).collect::<Vec<_>>(),
+        "family": family_json(w, c),
+        "education": {"level": c.education.level, "schoolDays": c.education.school_days, "graduated": c.education.graduated_day},
+        "jobHistory": c.job_history.iter().rev().map(|j| json!({"business": j.business, "name": j.name, "title": j.title, "from": j.from_day, "to": j.to_day, "ended": j.ended})).collect::<Vec<_>>(),
+        "homeHistory": c.home_history.iter().rev().map(|h| json!({"building": h.building, "name": h.name, "from": h.from_day, "to": h.to_day})).collect::<Vec<_>>(),
+        "clubs": c.clubs.iter().filter_map(|&cl| w.clubs.get(cl as usize)).map(|cl| json!({"id": cl.id, "name": cl.name, "members": cl.members.len(), "venue": w.buildings[cl.venue as usize].name})).collect::<Vec<_>>(),
+        "owner": w.households[c.household as usize].owned,
+        "budget": {"income": crate::daily::daily_income(w, c), "peak": c.peak_money},
     }))
 }
 
@@ -324,4 +351,143 @@ pub fn summary(w: &World) -> Value {
         "config": w.config, "configKeys": crate::control::CONFIG_KEYS.iter().map(|(k, l, lo, hi)| json!({"key": k, "label": l, "min": lo, "max": hi})).collect::<Vec<_>>(),
         "editions": w.chronicle.len(),
     })
+}
+
+fn person(w: &World, id: CitizenId) -> Value {
+    let c = &w.citizens[id as usize];
+    json!({"id": id, "name": c.name(), "age": c.age, "status": format!("{:?}", c.status)})
+}
+
+fn family_json(w: &World, c: &Citizen) -> Value {
+    let parents: Vec<CitizenId> = c.parents.clone();
+    let mut siblings: Vec<CitizenId> = Vec::new();
+    for &p in &parents {
+        for &s in &w.citizens[p as usize].children {
+            if s != c.id && !siblings.contains(&s) {
+                siblings.push(s);
+            }
+        }
+    }
+    let grandparents: Vec<CitizenId> = parents.iter().flat_map(|&p| w.citizens[p as usize].parents.clone()).collect();
+    let grandchildren: Vec<CitizenId> = c.children.iter().flat_map(|&k| w.citizens[k as usize].children.clone()).collect();
+    let relatives: Vec<CitizenId> = c
+        .relations
+        .iter()
+        .filter(|(o, r)| r.bond == Bond::Family && !parents.contains(o) && !c.children.contains(o) && !siblings.contains(o))
+        .map(|(&o, _)| o)
+        .collect();
+    json!({
+        "partner": c.partner().map(|p| person(w, p)),
+        "parents": parents.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+        "children": c.children.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+        "siblings": siblings.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+        "grandparents": grandparents.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+        "grandchildren": grandchildren.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+        "otherFamily": relatives.iter().map(|&p| person(w, p)).collect::<Vec<_>>(),
+    })
+}
+
+/// A belief as shown to the user: what, how they know it, and whether it's settled.
+pub fn belief_json(w: &World, b: &Belief) -> Value {
+    let text = if b.text.is_empty() {
+        b.event.and_then(|e| w.event(e)).map(|e| e.text.clone()).unwrap_or_else(|| "Older news they still remember.".into())
+    } else {
+        b.text.clone()
+    };
+    let source = match b.source {
+        BeliefSource::Witnessed if b.kind == BeliefKind::News => "Saw it happen".to_string(),
+        BeliefSource::Witnessed => "Their own guess".to_string(),
+        BeliefSource::Newspaper => "Read it in The Sentinel".to_string(),
+        BeliefSource::Heard => {
+            format!("Heard it from {}", b.from.map(|f| w.citizens[f as usize].name()).unwrap_or_else(|| "someone".into()))
+        }
+    };
+    let status = match (b.kind, b.confirmed) {
+        (BeliefKind::News, _) => "Recorded event",
+        (_, Some(true)) => "Rumour, confirmed",
+        (_, Some(false)) => "Rumour, proved wrong",
+        _ => "Rumour, unconfirmed",
+    };
+    json!({
+        "key": b.key.to_string(), "kind": format!("{:?}", b.kind), "event": b.event, "text": text, "source": source, "from": b.from,
+        "confidence": b.confidence, "status": status, "rumour": b.kind != BeliefKind::News, "confirmed": b.confirmed, "tick": b.tick, "day": b.tick / TICKS_PER_DAY, "hops": b.hops,
+    })
+}
+
+/// District names and centres for map labels.
+pub fn districts(w: &World) -> Value {
+    let mut acc: std::collections::BTreeMap<String, (i64, i64, i64)> = std::collections::BTreeMap::new();
+    for b in &w.buildings {
+        let (_, name) = crate::community::district_of(w, b.x + b.w / 2, b.y + b.h / 2);
+        let e = acc.entry(name).or_default();
+        e.0 += (b.x + b.w / 2) as i64;
+        e.1 += (b.y + b.h / 2) as i64;
+        e.2 += 1;
+    }
+    json!(acc
+        .into_iter()
+        .map(|(n, (x, y, k))| json!({"name": n, "x": x as f64 / k as f64, "y": y as f64 / k as f64, "buildings": k}))
+        .collect::<Vec<_>>())
+}
+
+/// How a piece of news travelled: every hop with sender, receiver and time.
+pub fn spread(w: &World, key: u64) -> Value {
+    let hops: Vec<Value> = w
+        .spread_log
+        .iter()
+        .filter(|s| s.key == key)
+        .map(|s| json!({
+            "from": s.from, "fromName": s.from.map(|f| w.citizens[f as usize].name()), "to": s.to, "toName": w.citizens[s.to as usize].name(),
+            "tick": s.tick, "time": Clock::at(s.tick).label(), "via": format!("{:?}", s.via), "confidence": s.confidence,
+        }))
+        .collect();
+    let rumour =
+        w.rumours.iter().find(|r| r.key == key).map(|r| json!({"text": r.text, "resolved": r.resolved, "kind": format!("{:?}", r.kind)}));
+    json!({"key": key.to_string(), "hops": hops, "rumour": rumour})
+}
+
+/// Society overview extras: clubs, rumours and recent news travelling around town.
+pub fn community(w: &World) -> Value {
+    let clubs: Vec<Value> = w
+        .clubs
+        .iter()
+        .map(|c| json!({
+            "id": c.id, "name": c.name, "interest": c.interest.label(), "active": c.active, "members": c.members.iter().map(|&m| person(w, m)).collect::<Vec<_>>(),
+            "venue": w.buildings[c.venue as usize].name, "venueId": c.venue, "weekday": crate::time::WEEKDAYS[c.weekday as usize], "hour": c.hour,
+            "founded": c.founded_day, "meetings": c.meetings, "lastAttendance": c.last_attendance, "founder": person(w, c.founder),
+        }))
+        .collect();
+    let rumours: Vec<Value> = w
+        .rumours
+        .iter()
+        .rev()
+        .take(40)
+        .map(|r| {
+            let heard = w.spread_log.iter().filter(|s| s.key == r.key).count();
+            json!({"key": r.key.to_string(), "text": r.text, "kind": format!("{:?}", r.kind), "resolved": r.resolved, "started": r.started_tick / TICKS_PER_DAY, "startedBy": person(w, r.started_by), "hops": heard})
+        })
+        .collect();
+    // News stories with the widest reach (by hops logged).
+    let mut reach: std::collections::BTreeMap<u64, (usize, Option<EventId>)> = std::collections::BTreeMap::new();
+    for s in &w.spread_log {
+        let e = reach.entry(s.key).or_insert((0, None));
+        e.0 += 1;
+    }
+    for c in w.citizens.iter() {
+        for b in &c.beliefs {
+            if let Some(e) = b.event {
+                if let Some(r) = reach.get_mut(&b.key) {
+                    r.1 = Some(e);
+                }
+            }
+        }
+    }
+    let mut stories: Vec<(u64, usize, EventId)> = reach.into_iter().filter_map(|(k, (n, e))| e.map(|e| (k, n, e))).collect();
+    stories.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
+    let stories: Vec<Value> = stories
+        .into_iter()
+        .take(15)
+        .filter_map(|(k, n, e)| w.event(e).map(|ev| json!({"key": k.to_string(), "reach": n, "event": event_json(ev)})))
+        .collect();
+    json!({"clubs": clubs, "rumours": rumours, "stories": stories})
 }

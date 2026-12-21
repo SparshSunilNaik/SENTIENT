@@ -48,6 +48,8 @@ pub enum Intervention {
     Festival { building: BuildingId },
     /// Close a business immediately (e.g. a fire or inspection).
     ShutDownBusiness { business: BusinessId },
+    /// Employment shock: close this share of private businesses, largest employers first.
+    EmploymentShock { share: f32 },
 }
 
 pub const CONFIG_KEYS: &[(&str, &str, f64, f64)] = &[
@@ -77,6 +79,15 @@ impl Intervention {
                     | Intervention::AddResidents { .. }
             ),
             Mode::God => true,
+        }
+    }
+
+    /// One-line description used in experiment reports.
+    pub fn label(&self) -> String {
+        match self {
+            Intervention::SetParameter { key, value } => format!("Set {key} to {value}"),
+            Intervention::EmploymentShock { share } => format!("Close {:.0}% of businesses", share * 100.0),
+            other => format!("{other:?}"),
         }
     }
 }
@@ -297,6 +308,23 @@ pub fn apply(w: &mut World, mode: Mode, iv: &Intervention) -> Result<String, Str
                 *p = (*p + 0.8).min(1.5);
             }
             format!("A festival was announced at {name}")
+        }
+        Intervention::EmploymentShock { share } => {
+            let share = share.clamp(0.05, 0.8);
+            let mut open: Vec<(usize, BusinessId)> = w
+                .businesses
+                .iter()
+                .filter(|b| b.status == BizStatus::Open && !b.kind.is_public())
+                .map(|b| (b.employees.len(), b.id))
+                .collect();
+            open.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            let n = ((open.len() as f32) * share).ceil() as usize;
+            let mut jobs = 0;
+            for (staff, b) in open.into_iter().take(n) {
+                jobs += staff;
+                crate::economy::close_business(w, b, "a sudden economic shock");
+            }
+            format!("An employment shock closed {n} businesses, costing {jobs} jobs")
         }
         Intervention::ShutDownBusiness { business } => {
             let b = w.businesses.get(*business as usize).ok_or("no such business")?;

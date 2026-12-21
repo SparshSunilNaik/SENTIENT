@@ -73,6 +73,14 @@ fn respond(r: Result<Reply, String>) -> Response {
             b,
         )
             .into_response(),
+        Ok(Reply::Html(html, name)) => (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+                (header::CONTENT_DISPOSITION, format!("inline; filename=\"{name}\"")),
+            ],
+            html,
+        )
+            .into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
     }
 }
@@ -109,6 +117,11 @@ struct LabelBody {
 }
 
 #[derive(Deserialize)]
+struct ScenarioBody {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct AskBody {
     question: String,
 }
@@ -138,6 +151,22 @@ pub fn router(state: AppState) -> Router {
                 go(s, Request::Interview { citizen: id, question: b.question })
             }),
         )
+        .route("/api/citizen/{id}/life", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::LifeStory(id))))
+        .route("/api/scenarios", get(|State(s): State<AppState>| go(s, Request::Scenarios)))
+        .route(
+            "/api/scenarios/{id}",
+            post(|State(s): State<AppState>, Path(id): Path<String>, Json(b): Json<ScenarioBody>| {
+                go(s, Request::CreateScenario { id, name: b.name.unwrap_or_default() })
+            }),
+        )
+        .route("/api/community", get(|State(s): State<AppState>| go(s, Request::Community)))
+        .route(
+            "/api/spread",
+            get(|State(s): State<AppState>, Query(q): Query<HashMap<String, String>>| {
+                go(s, Request::Spread { key: qp(&q, "key"), event: qp(&q, "event") })
+            }),
+        )
+        .route("/api/chronicle/{day}/html", get(|State(s): State<AppState>, Path(day): Path<u64>| go(s, Request::EditionHtml(day))))
         .route("/api/building/{id}", get(|State(s): State<AppState>, Path(id): Path<u32>| go(s, Request::Building(id))))
         .route("/api/economy", get(|State(s): State<AppState>| go(s, Request::Economy)))
         .route(

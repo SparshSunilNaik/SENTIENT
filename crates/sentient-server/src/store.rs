@@ -405,6 +405,29 @@ impl Store {
         .unwrap_or_default()
     }
 
+    /// A resident's recorded events as structured events, oldest first.
+    pub fn citizen_events(&self, citizen: u32, min_importance: i64) -> Vec<sentient_core::model::Event> {
+        let mut v: Vec<sentient_core::model::Event> = self
+            .query_events(None, None, min_importance, Some(citizen), None, None, 500)
+            .into_iter()
+            .filter_map(|e| {
+                Some(sentient_core::model::Event {
+                    id: e["id"].as_u64()?,
+                    tick: e["tick"].as_u64()?,
+                    kind: serde_json::from_value(e["kind"].clone()).ok()?,
+                    importance: e["importance"].as_u64()? as u8,
+                    actors: serde_json::from_value(e["actors"].clone()).ok()?,
+                    building: e["building"].as_u64().map(|b| b as u32),
+                    business: e["business"].as_u64().map(|b| b as u32),
+                    amount: e["amount"].as_i64(),
+                    text: e["text"].as_str()?.to_string(),
+                })
+            })
+            .collect();
+        v.sort_by_key(|e| e.id);
+        v
+    }
+
     pub fn event_by_id(&self, id: i64) -> Option<Value> {
         self.query_events(None, None, 0, None, None, Some(id + 1), 1).into_iter().find(|e| e["id"] == json!(id))
     }

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #![allow(clippy::too_many_arguments)]
 //! SENTIENT simulation core: a deterministic, offline artificial society.
 //!
@@ -16,10 +17,12 @@ pub mod info;
 pub mod interview;
 pub mod invariants;
 pub mod lifecycle;
+pub mod lifestory;
 pub mod map;
 pub mod memory;
 pub mod model;
 pub mod rng;
+pub mod scenarios;
 pub mod social;
 pub mod time;
 pub mod views;

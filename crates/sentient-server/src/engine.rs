@@ -25,6 +25,7 @@ const MIN_DAILY_SAVE_GAP: Duration = Duration::from_secs(45);
 pub enum Reply {
     Json(Value),
     Bytes(Vec<u8>, String),
+    Html(String, String),
 }
 
 pub type Responder = oneshot::Sender<Result<Reply, String>>;
@@ -87,6 +88,18 @@ pub enum Request {
     Interview {
         citizen: u32,
         question: String,
+    },
+    LifeStory(u32),
+    Scenarios,
+    CreateScenario {
+        id: String,
+        name: String,
+    },
+    EditionHtml(u64),
+    Community,
+    Spread {
+        key: Option<u64>,
+        event: Option<u64>,
     },
     Shutdown,
 }
@@ -568,6 +581,26 @@ impl Engine {
                 Ok(Reply::Bytes(bytes, name))
             }
             Request::Import { bytes, name } => self.import(&bytes, &name).map(Reply::Json),
+            Request::LifeStory(id) => {
+                if (id as usize) >= w.citizens.len() {
+                    Err("no such citizen".into())
+                } else {
+                    self.flush_events();
+                    let events = self.store.citizen_events(id, 20);
+                    Ok(Reply::Json(sentient_core::lifestory::life_story(&self.world, id, &events)))
+                }
+            }
+            Request::Community => Self::ok(views::community(w)),
+            Request::Scenarios => Self::ok(json!(sentient_core::scenarios::SCENARIOS)),
+            Request::CreateScenario { id, name } => self.create_scenario(&id, &name).map(Reply::Json),
+            Request::EditionHtml(day) => match self.store.edition(day).and_then(|v| serde_json::from_value::<sentient_core::chronicle::Edition>(v).ok()) {
+                Some(ed) => Ok(Reply::Html(sentient_core::chronicle::edition_html(&w.town, &ed), format!("sentinel-{}-no{}.html", w.town.to_lowercase(), ed.number))),
+                None => Err("no edition for that day".into()),
+            },
+            Request::Spread { key, event } => match key.or(event.map(sentient_core::info::key_for_event)) {
+                Some(k) => Self::ok(views::spread(w, k)),
+                None => Err("give a key or an event id".into()),
+            },
             Request::Interview { citizen, question } => {
                 if w.citizens.get(citizen as usize).is_none() {
                     Err("no such citizen".into())
@@ -698,6 +731,39 @@ impl Engine {
         info!("branched '{parent}' at day {} into '{name}'", source.day() + 1);
         self.switch_world(&name)?;
         Ok(json!({"world": name, "parent": parent, "day": source.day() + 1}))
+    }
+
+    /// Build a scenario into fresh world databases (one, or a pair for the butterfly) and open it.
+    fn create_scenario(&mut self, id: &str, name: &str) -> Result<Value, String> {
+        let worlds = sentient_core::scenarios::build(id).ok_or_else(|| format!("unknown scenario '{id}'"))?;
+        let base: String = if valid_name(name) { name.to_string() } else { id.to_string() };
+        let mut created: Vec<String> = Vec::new();
+        for (suffix, mut world) in worlds {
+            let mut n = format!("{base}{suffix}");
+            if world_path(&self.data_dir, &n).exists() {
+                n = self.unique_name(&n);
+            }
+            let tmp = temp_path(&self.data_dir, &n);
+            let mut store = Store::open(&tmp)?;
+            store.insert_events(&world.drain_outbox())?;
+            for ed in world.chronicle.iter() {
+                store.put_edition(ed)?;
+            }
+            for s in world.stats.iter() {
+                store.put_stats(s)?;
+            }
+            store.save_snapshot(&world, "initial", &format!("Scenario: {id}"))?;
+            store.set_meta("scenario", id)?;
+            if created.len() == 1 {
+                store.set_meta("parent", &created[0])?;
+                store.set_meta("fork_day", "1")?;
+            }
+            finalize_world(store, &tmp, &world_path(&self.data_dir, &n))?;
+            created.push(n);
+        }
+        self.switch_world(&created[0])?;
+        info!("created scenario '{id}' as {}", created.join(", "));
+        Ok(json!({"worlds": created, "opened": created[0]}))
     }
 
     fn compare(&self, a: &str, b: &str) -> Result<Value, String> {
