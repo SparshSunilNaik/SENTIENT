@@ -11,7 +11,7 @@
 | CI | GitHub Actions: Rust on Ubuntu and Windows, web checks, Windows package. Earlier runs green; see the Actions tab for the final commit |
 
 ## B. Infrastructure
-- **SSH:** from the Mac, `ssh ssn74@192.168.29.148` (existing ED25519 key, host key already in `known_hosts`). The default remote shell is `cmd`.
+- **SSH:** from the Mac, `ssh <user>@<laptop-ip>` (the address and account are kept out of the repository) (existing ED25519 key, host key already in `known_hosts`). The default remote shell is `cmd`.
 - **Windows workspace:** `C:\SENTIENT` — `src\` (git checkout), `app\sentient.exe` (current build), `data\` (your towns), `test-data\` (test and benchmark worlds; safe to delete), `artifacts\` (benchmarks, screenshots), launchers in the root.
 - **Installed on the laptop:** Rust 1.100.1 via rustup (MSVC toolchain, in your user profile). Already present and used: VS Build Tools 2026, Node.js 26, Git 2.55, Microsoft Edge 159.
 - **Not changed:** drivers, GPU settings, firewall, services, startup items, registry. Nothing starts with Windows.

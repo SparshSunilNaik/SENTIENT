@@ -41,19 +41,72 @@ fn local_authority(value: &str, port: u16) -> bool {
     ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| v == format!("{h}:{port}") || (port == 80 && v == *h))
 }
 
+/// A download name safe to put in a header: lowercase letters, digits, dots and dashes only.
+fn safe_filename(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| c.to_ascii_lowercase())
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '-' })
+        .collect();
+    out.truncate(100);
+    let out = out.trim_matches(|c| c == '-' || c == '.').to_string();
+    if out.is_empty() {
+        "sentient-download".into()
+    } else {
+        out
+    }
+}
+
 async fn guard(State(s): State<AppState>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    if !s.allow_any_host {
-        let host_ok = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).map(|h| local_authority(h, s.port)).unwrap_or(false);
-        let origin_ok = match req.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
+    let mut resp = match check_request(&s, &req) {
+        Some(refusal) => refusal,
+        None => next.run(req).await,
+    };
+    // Nobody may frame the app (clickjacking) or sniff content types.
+    let h = resp.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        h.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("frame-ancestors 'none'"));
+    }
+    resp
+}
+
+/// A browser Origin that is exactly this server's own address.
+fn same_origin(origin: &str, host: &str) -> bool {
+    !host.is_empty() && origin.strip_prefix("http://").map(|a| a.eq_ignore_ascii_case(host)).unwrap_or(false)
+}
+
+/// Returns a refusal if the request did not come from this computer's own pages.
+fn check_request(s: &AppState, req: &axum::extract::Request) -> Option<Response> {
+    let refuse = || {
+        Some(
+            (StatusCode::FORBIDDEN, Json(json!({"error": "SENTIENT only accepts requests from this computer's own pages"})))
+                .into_response(),
+        )
+    };
+    let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let origin = req.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    if s.allow_any_host {
+        // Remote viewing was explicitly enabled. Pages from other sites still may not
+        // drive the app: a browser's Origin must be the app's own address.
+        if origin.map(|o| !same_origin(o, host)).unwrap_or(false) {
+            return refuse();
+        }
+        return None;
+    }
+    {
+        let host_ok = local_authority(host, s.port);
+        let origin_ok = match origin {
             None => true,
             Some(o) => o.strip_prefix("http://").map(|a| local_authority(a, s.port)).unwrap_or(false),
         };
         if !host_ok || !origin_ok {
-            return (StatusCode::FORBIDDEN, Json(json!({"error": "SENTIENT only accepts requests from this computer's own pages"})))
-                .into_response();
+            return refuse();
         }
     }
-    next.run(req).await
+    None
 }
 
 async fn ask(st: &AppState, req: Request) -> Result<Reply, String> {
@@ -68,7 +121,7 @@ fn respond(r: Result<Reply, String>) -> Response {
         Ok(Reply::Bytes(b, name)) => (
             [
                 (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-                (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+                (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", safe_filename(&name))),
             ],
             b,
         )
@@ -76,7 +129,12 @@ fn respond(r: Result<Reply, String>) -> Response {
         Ok(Reply::Html(html, name)) => (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
-                (header::CONTENT_DISPOSITION, format!("inline; filename=\"{name}\"")),
+                (header::CONTENT_DISPOSITION, format!("inline; filename=\"{}\"", safe_filename(&name))),
+                // The saved newspaper is static: no scripts, no outside resources.
+                (
+                    header::CONTENT_SECURITY_POLICY,
+                    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'".to_string(),
+                ),
             ],
             html,
         )
@@ -331,7 +389,22 @@ fn _value(_: Value) {}
 
 #[cfg(test)]
 mod tests {
-    use super::local_authority;
+    use super::{local_authority, safe_filename, same_origin};
+
+    #[test]
+    fn download_names_cannot_break_headers() {
+        assert_eq!(safe_filename("sentinel-eldercombe-no12.html"), "sentinel-eldercombe-no12.html");
+        assert_eq!(safe_filename("Evil\"<b>x</b>\r\nSet-Cookie: a.sentient"), "evil--b-x--b---set-cookie--a.sentient");
+        assert_eq!(safe_filename("\"\"\""), "sentient-download");
+    }
+
+    #[test]
+    fn remote_mode_still_refuses_other_sites() {
+        assert!(same_origin("http://192.168.1.5:7878", "192.168.1.5:7878"));
+        assert!(!same_origin("http://evil.example", "192.168.1.5:7878"));
+        assert!(!same_origin("null", "192.168.1.5:7878"));
+        assert!(!same_origin("http://192.168.1.5:7878", ""));
+    }
 
     #[test]
     fn only_local_hosts_and_origins_are_accepted() {

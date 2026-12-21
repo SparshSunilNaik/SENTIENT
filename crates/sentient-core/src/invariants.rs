@@ -22,6 +22,60 @@ pub fn check(w: &World) -> Vec<String> {
         v.push("occupancy index larger than building list".into());
     }
 
+    // Size caps keep a hostile imported file from exhausting memory or time.
+    if nc > 50_000 || nb > 20_000 || nbiz > 20_000 || nh > 50_000 || w.clubs.len() > 5_000 || w.constructions.len() > 5_000 {
+        v.push("world is larger than SENTIENT supports".into());
+        return v;
+    }
+    if w.map.width > 1_000 || w.map.height > 1_000 {
+        v.push("map is larger than SENTIENT supports".into());
+        return v;
+    }
+
+    // References added in world schema 2 (clubs, news, families, histories).
+    let cit = |id: CitizenId| id < nc;
+    for c in &w.clubs {
+        if c.venue >= nb || c.weekday >= 7 || c.hour >= 24 || !cit(c.founder) || c.members.iter().any(|&m| !cit(m)) {
+            v.push(format!("club {} refers to something that does not exist", c.id));
+        }
+    }
+    for k in &w.constructions {
+        if k.building >= nb {
+            v.push("construction site refers to a missing building".into());
+        }
+    }
+    if w.spread_log.iter().any(|s| !cit(s.to) || s.from.map(|f| !cit(f)).unwrap_or(false)) {
+        v.push("news log refers to a missing resident".into());
+    }
+    if w.rumours.iter().any(|r| {
+        !cit(r.started_by)
+            || r.subject.map(|x| !cit(x)).unwrap_or(false)
+            || r.subject2.map(|x| !cit(x)).unwrap_or(false)
+            || r.business.map(|x| x >= nbiz).unwrap_or(false)
+    }) {
+        v.push("rumour refers to something that does not exist".into());
+    }
+    for c in &w.citizens {
+        let bad_belief = c.beliefs.iter().any(|b| {
+            b.from.map(|x| !cit(x)).unwrap_or(false)
+                || b.subject.map(|x| !cit(x)).unwrap_or(false)
+                || b.subject2.map(|x| !cit(x)).unwrap_or(false)
+                || b.business.map(|x| x >= nbiz).unwrap_or(false)
+        });
+        let bad_family = c.parents.iter().chain(c.children.iter()).any(|&x| !cit(x));
+        let bad_clubs = c.clubs.iter().any(|&k| k as usize >= w.clubs.len());
+        let bad_hist = c.job_history.iter().any(|j| j.business >= nbiz) || c.home_history.iter().any(|h| h.building >= nb);
+        let bad_amb = c.ambitions.iter().any(|a| a.target_person.map(|x| !cit(x)).unwrap_or(false));
+        if bad_belief || bad_family || bad_clubs || bad_hist || bad_amb {
+            v.push(format!("resident {} refers to someone or something that does not exist", c.id));
+            break;
+        }
+        if c.beliefs.len() > 200 || c.ambitions.len() > 50 || c.job_history.len() > 500 || c.home_history.len() > 500 {
+            v.push(format!("resident {} has more history than SENTIENT keeps", c.id));
+            break;
+        }
+    }
+
     // Money conservation & non-negativity
     let total = w.total_money();
     if total != w.money_supply {

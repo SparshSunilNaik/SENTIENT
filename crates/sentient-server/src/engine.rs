@@ -713,6 +713,7 @@ impl Engine {
         let name = self.unique_name(&parent);
         let tmp = temp_path(&self.data_dir, &name);
         let build = || -> Result<Store, String> {
+            remove_db_files(&tmp); // never merge with a stale partial file from an earlier failure
             let mut store = Store::open(&tmp)?;
             self.store.copy_history_to(&mut store, source.tick)?;
             store.save_snapshot(&source, "branch", if label.is_empty() { "Branch point" } else { label })?;
@@ -736,14 +737,29 @@ impl Engine {
     /// Build a scenario into fresh world databases (one, or a pair for the butterfly) and open it.
     fn create_scenario(&mut self, id: &str, name: &str) -> Result<Value, String> {
         let worlds = sentient_core::scenarios::build(id).ok_or_else(|| format!("unknown scenario '{id}'"))?;
-        let base: String = if valid_name(name) { name.to_string() } else { id.to_string() };
+        // Leave room for the "-a"/"-b" suffixes so every created name stays valid.
+        let base: String = if valid_name(name) { name.chars().take(40).collect() } else { id.to_string() };
         let mut created: Vec<String> = Vec::new();
-        for (suffix, mut world) in worlds {
+        for (suffix, world) in worlds {
+            match self.write_scenario_world(id, &base, suffix, world, created.first().cloned()) {
+                Ok(n) => created.push(n),
+                Err(e) => return Err(format!("could not create the scenario: {e}")),
+            }
+        }
+        self.switch_world(&created[0])?;
+        info!("created scenario '{id}' as {}", created.join(", "));
+        Ok(json!({"worlds": created, "opened": created[0]}))
+    }
+
+    fn write_scenario_world(&self, id: &str, base: &str, suffix: &str, mut world: World, parent: Option<String>) -> Result<String, String> {
+        // A failure part-way leaves only a .partial file, which the next attempt removes.
+        let (store, tmp, n) = {
             let mut n = format!("{base}{suffix}");
             if world_path(&self.data_dir, &n).exists() {
                 n = self.unique_name(&n);
             }
             let tmp = temp_path(&self.data_dir, &n);
+            remove_db_files(&tmp); // never merge with a stale partial file from an earlier failure
             let mut store = Store::open(&tmp)?;
             store.insert_events(&world.drain_outbox())?;
             for ed in world.chronicle.iter() {
@@ -754,16 +770,19 @@ impl Engine {
             }
             store.save_snapshot(&world, "initial", &format!("Scenario: {id}"))?;
             store.set_meta("scenario", id)?;
-            if created.len() == 1 {
-                store.set_meta("parent", &created[0])?;
+            if let Some(p) = &parent {
+                store.set_meta("parent", p)?;
                 store.set_meta("fork_day", "1")?;
             }
-            finalize_world(store, &tmp, &world_path(&self.data_dir, &n))?;
-            created.push(n);
+            (store, tmp, n)
+        };
+        match finalize_world(store, &tmp, &world_path(&self.data_dir, &n)) {
+            Ok(()) => Ok(n),
+            Err(e) => {
+                remove_db_files(&tmp);
+                Err(e)
+            }
         }
-        self.switch_world(&created[0])?;
-        info!("created scenario '{id}' as {}", created.join(", "));
-        Ok(json!({"worlds": created, "opened": created[0]}))
     }
 
     fn compare(&self, a: &str, b: &str) -> Result<Value, String> {
@@ -793,6 +812,7 @@ impl Engine {
         let name =
             if valid_name(name) && !world_path(&self.data_dir, name).exists() { name.to_string() } else { self.unique_name("imported") };
         let tmp = temp_path(&self.data_dir, &name);
+        remove_db_files(&tmp); // never merge with a stale partial file from an earlier failure
         let mut store = Store::open(&tmp)?;
         store.insert_events(&world.recent_events.iter().cloned().collect::<Vec<_>>())?;
         for ed in world.chronicle.iter() {
@@ -853,6 +873,14 @@ pub fn trial_run(world: &World) -> Result<(), String> {
         for b in 0..w.buildings.len() as u32 {
             let _ = views::building_detail(&w, b);
         }
+        let _ = views::community(&w);
+        let keys: std::collections::BTreeSet<u64> = w.spread_log.iter().map(|s| s.key).chain(w.rumours.iter().map(|r| r.key)).collect();
+        for k in keys.into_iter().take(200) {
+            let _ = views::spread(&w, k);
+        }
+        for c in 0..w.citizens.len() as u32 {
+            let _ = sentient_core::lifestory::life_story(&w, c, &[]);
+        }
         w.run_days(1);
         sentient_core::invariants::check(&w)
     }));
@@ -907,8 +935,36 @@ mod tests {
         let mut bad2 = w.clone();
         bad2.map.tiles.truncate(10);
         assert!(trial_run(&bad2).is_err());
-        let mut bad3 = w;
+        let mut bad3 = w.clone();
         bad3.citizens[0].activity.partner = Some(9_999);
         assert!(trial_run(&bad3).is_err());
+        // Schema-2 data from a crafted file: clubs and the news log must point at real things.
+        let mut bad4 = w.clone();
+        bad4.clubs.push(sentient_core::model::Club {
+            id: 0,
+            name: "Crafted".into(),
+            interest: sentient_core::model::Interest::Games,
+            founder: 0,
+            members: vec![0],
+            venue: 0,
+            weekday: 200,
+            hour: 19,
+            founded_day: 0,
+            meetings: 0,
+            last_attendance: 0,
+            weak_meetings: 0,
+            active: true,
+        });
+        assert!(trial_run(&bad4).is_err());
+        let mut bad5 = w;
+        bad5.spread_log.push_back(sentient_core::info::Spread {
+            key: 4242,
+            from: None,
+            to: 999_999,
+            tick: 0,
+            via: sentient_core::model::BeliefSource::Heard,
+            confidence: 0.5,
+        });
+        assert!(trial_run(&bad5).is_err());
     }
 }

@@ -44,7 +44,7 @@ cd web && npm test && node e2e/run.mjs http://127.0.0.1:7878 msedge        # UI 
 ## Viewing from the Mac
 The server only listens on 127.0.0.1. To look at it from the Mac, tunnel over SSH instead of opening the firewall:
 ```
-ssh -N -L 7878:127.0.0.1:7878 ssn74@192.168.29.148
+ssh -N -L 7878:127.0.0.1:7878 <user>@<laptop-ip>
 ```
 then browse to http://127.0.0.1:7878 on the Mac.
 

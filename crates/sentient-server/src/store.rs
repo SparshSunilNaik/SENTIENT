@@ -329,7 +329,7 @@ impl Store {
             Ok(s) => s,
             Err(_) => return vec![],
         };
-        st.query_map(params![before, limit], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        st.query_map(params![before, limit.clamp(1, 2000)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
             .map(|rows| {
                 rows.filter_map(|r| r.ok())
                     .filter_map(|(day, data)| {
@@ -429,7 +429,7 @@ impl Store {
     }
 
     pub fn event_by_id(&self, id: i64) -> Option<Value> {
-        self.query_events(None, None, 0, None, None, Some(id + 1), 1).into_iter().find(|e| e["id"] == json!(id))
+        self.query_events(None, None, 0, None, None, Some(id.saturating_add(1)), 1).into_iter().find(|e| e["id"] == json!(id))
     }
 
     /// Controlled retention: drop old low-importance events; keep everything newsworthy forever.
