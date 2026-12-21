@@ -1,0 +1,13 @@
+[package]
+name = "sentient-server"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sentient"
+path = "src/main.rs"
+
+[dependencies]
+sentient-core = { path = "../sentient-core" }
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,13 @@
+/target
+**/node_modules
+/web/dist
+/data
+/bench-data
+/test-data
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
+/scratch
+/release
