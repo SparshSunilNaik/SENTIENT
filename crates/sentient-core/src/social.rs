@@ -526,40 +526,33 @@ fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) 
     let (open, close) = bz.hours();
     let day = w.tick / TICKS_PER_DAY + 1;
     let weekend = crate::time::Clock::at(day * TICKS_PER_DAY).is_weekend();
-    // Find a slot after both people's shifts and before late evening.
-    let busy_until = |c: CitizenId| -> u32 {
+    // Find a slot when both are free: outside each person's shift (with travel margins), within the
+    // venue's opening hours, and not too early or late. Evening slots are preferred.
+    let busy = |c: CitizenId| -> Option<(u32, u32)> {
         w.citizens[c as usize]
             .job
             .as_ref()
             .filter(|j| !weekend || w.businesses[j.business as usize].kind.open_weekends())
-            .map(|j| if j.shift_end >= 22 * 60 { 0 } else { j.shift_end + 45 })
-            .unwrap_or(0)
+            .map(|j| (j.shift_start.saturating_sub(60), j.shift_end + 45))
     };
-    let late_shift = |c: CitizenId| -> Option<u32> {
-        w.citizens[c as usize]
-            .job
-            .as_ref()
-            .filter(|j| j.shift_end >= 22 * 60 && (!weekend || w.businesses[j.business as usize].kind.open_weekends()))
-            .map(|j| j.shift_start)
-    };
-    let earliest = busy_until(a).max(busy_until(b)).max(open + 30).max(if weekend { 11 * 60 } else { 16 * 60 });
-    let latest_end = [late_shift(a), late_shift(b)]
-        .iter()
-        .flatten()
-        .map(|s| s.saturating_sub(120))
-        .min()
-        .unwrap_or(22 * 60)
-        .min(close.saturating_sub(75));
-    let (start_min, end_min) = if [late_shift(a), late_shift(b)].iter().flatten().next().is_some() {
-        (open.max(10 * 60) + 30, latest_end)
-    } else {
-        (earliest, latest_end)
-    };
-    if end_min <= start_min {
+    let blocks: Vec<(u32, u32)> = [busy(a), busy(b)].into_iter().flatten().collect();
+    let first = (open + 30).max(if weekend { 10 * 60 } else { 8 * 60 });
+    let last = close.saturating_sub(75).min(21 * 60 + 30);
+    let mut free: Vec<u32> = Vec::new();
+    let mut t = first;
+    while t <= last {
+        let meeting = (t, t + 75);
+        if blocks.iter().all(|&(s, e)| meeting.1 <= s || meeting.0 >= e) {
+            free.push(t);
+        }
+        t += 15;
+    }
+    if free.is_empty() {
         return;
     }
-    let slots = ((end_min - start_min) / 15).max(1) as usize;
-    let hour = start_min + (w.rng.usize(slots.min(6)) as u32) * 15;
+    let preferred: Vec<u32> = free.iter().copied().filter(|&m| m >= if weekend { 11 * 60 } else { 16 * 60 }).collect();
+    let pool = if preferred.is_empty() { &free } else { &preferred };
+    let hour = pool[w.rng.usize(pool.len().min(6))];
     let at = day * TICKS_PER_DAY + hour as u64;
     let id = w.next_commitment_id;
     w.next_commitment_id += 1;
@@ -575,6 +568,15 @@ pub fn check_commitments(w: &mut World, clock: &Clock) {
         return;
     }
     let now = w.tick;
+    // Being at the meeting place during the window counts, whatever brought them there.
+    for c in w.citizens.iter_mut() {
+        let inside = c.inside;
+        for cm in c.commitments.iter_mut() {
+            if !cm.arrived && inside == Some(cm.building) && now + 15 >= cm.at_tick && now <= cm.at_tick + 50 {
+                cm.arrived = true;
+            }
+        }
+    }
     let mut resolved: Vec<(u32, CitizenId, CitizenId, bool, bool, BuildingId)> = Vec::new();
     for c in w.citizens.iter() {
         for cm in &c.commitments {

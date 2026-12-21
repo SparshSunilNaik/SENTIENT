@@ -740,6 +740,9 @@ fn gather(w: &World, cid: CitizenId, clock: &Clock, excluded: &[BuildingId]) -> 
             k.partner = Some(cm.with);
             k.commitment = Some(cm.id);
             k.f("Promise", 1.1 + p.conscientiousness * 0.9);
+            if now + travel >= cm.at_tick {
+                k.f("About to be late", 0.6);
+            }
             k.f("Affinity", aff * 0.6);
             k.f("Loneliness", lonely * 0.3);
             k.f("Fatigue", -tired * 0.5);
