@@ -4,6 +4,7 @@ mod api;
 mod engine;
 mod log;
 mod store;
+mod sysinfo;
 
 use engine::{Engine, Request};
 use sentient_core::{invariants, new_world, World, WorldConfig};
@@ -349,6 +350,7 @@ fn bench(args: &Args) -> i32 {
             "ticksPerSecond": ticks as f64 / secs, "meanTickMicros": secs * 1e6 / ticks as f64, "worstTickMicros": worst_tick_us,
             "virtualDaysPerRealMinute": days as f64 / secs * 60.0, "snapshotJsonBytes": raw.len(), "dbBytesAfterOneSnapshot": db_bytes,
             "saveMs": save_ms, "loadMs": load_ms, "frameBytes": frame_bytes, "consistent": ok,
+            "peakMemoryMB": sysinfo::process_memory().map(|m| (m.1 as f64 / 1048576.0 * 10.0).round() / 10.0),
         })
     );
     if ok {

@@ -451,7 +451,8 @@ impl Engine {
                 "targetTps": SPEEDS[self.speed], "measuredTps": self.measured_tps, "tickMicros": self.tick_time_ema,
                 "lastSaveMs": self.last_save_ms, "lastLoadMs": self.last_load_ms, "eventsWritten": self.events_written,
                 "uptimeSec": self.started.elapsed().as_secs(), "db": self.store.counts(), "wsClients": self.frames.receiver_count(),
-                "pathCache": w.map.cache_stats(), "snapshotBytes": w.to_json().len(), "world": self.world_name,
+                "pathCache": w.map.cache_stats(),
+                "memoryMB": crate::sysinfo::process_memory().map(|m| (m.0 as f64 / 1048576.0 * 10.0).round() / 10.0), "snapshotBytes": w.to_json().len(), "world": self.world_name,
                 "llm": {"enabled": false, "tokensUsed": 0, "note": "SENTIENT runs entirely offline; no model adapters are enabled."},
             })),
             Request::Pause(p) => {

@@ -221,6 +221,7 @@ export default function LabView() {
             <dl className="facts">
               <dt>Simulation</dt><dd>{metrics.measuredTps.toFixed(0)} minutes per second (target {metrics.targetTps}), {metrics.tickMicros.toFixed(0)} µs per minute</dd>
               <dt>Residents</dt><dd>{metrics.population}</dd>
+              {metrics.memoryMB != null && (<><dt>Memory</dt><dd>{metrics.memoryMB} MB used by the simulation server</dd></>)}
               <dt>Database</dt><dd>{(metrics.db.bytes / 1e6).toFixed(1)} MB, {metrics.db.events.toLocaleString()} events, {metrics.db.snapshots} saves</dd>
               <dt>Last save</dt><dd>{metrics.lastSaveMs.toFixed(0)} ms</dd>
               <dt>Last load</dt><dd>{metrics.lastLoadMs.toFixed(0)} ms</dd>
