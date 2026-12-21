@@ -11,3 +11,16 @@ Persistent record so work can resume after interruption. Newest entries at the b
 - Core simulation crate (`crates/sentient-core`): world generation, needs, utility decisions with explanations,
   bounded salience memory, relationships/romance/rivalry, commitments, gossip/influence, economy with exact
   money conservation, housing, migration, weather, chronicle, invariants, interventions. 32 tests passing.
+- Server (`crates/sentient-server`): SQLite (WAL, migrations, checksummed compressed snapshots, recovery,
+  retention), single-writer simulation thread, HTTP + WebSocket API, CLI (serve/headless/new/bench/check/export/import).
+- Web UI (`web/`): Canvas-2D isometric renderer with procedural art, day/night, weather; World, Residents,
+  Society, Economy, Chronicle, Laboratory views. Verified with Playwright (Chrome on Mac, Edge on Windows).
+- Windows: built in C:\SENTIENT\src, installed to C:\SENTIENT\app\sentient.exe. All tests pass on Windows.
+- GPU finding: Edge on the laptop routes canvas through the broken RTX 4050 (ANGLE D3D11) and offscreen canvases
+  came back empty. Fixed by CPU-backed canvases (`willReadFrequently`) + render self-check + launcher opening Edge
+  app window with --disable-gpu.
+- Long-run balance tuned (friendship selectivity, romance rarity, natural breakups, outside spending, rival avoidance).
+- 4-year stress run on Windows (250 residents): 0 invariant violations, 51 s, DB 7.3 MB.
+
+## Next actions
+Docs set, demo/main worlds on Windows, leave server running, final review + handover.

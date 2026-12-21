@@ -251,7 +251,16 @@ fn memories_are_bounded_and_salience_ranked() {
     }
     assert!(old_salient > 20, "too few significant memories survived ten days: {old_salient}");
     // When memory is full, the weakest memory is evicted, never a fresh salient one.
-    let id = w.active_citizens().find(|c| c.memories.len() == MEMORY_LIMIT).map(|c| c.id).expect("someone has a full memory");
+    let id = w.active_citizens().map(|c| c.id).next().unwrap();
+    let mut k = 0u32;
+    while w.citizens[id as usize].memories.len() < MEMORY_LIMIT {
+        k += 1;
+        memory::add_memory(
+            &mut w,
+            id,
+            memory::mem(MemoryKind::Gossip, vec![k], None, -0.1, 0.1 + (k % 5) as f32 * 0.05, format!("filler {k}")),
+        );
+    }
     let weakest = w.citizens[id as usize].memories.iter().map(|m| m.strength(now)).fold(f32::MAX, f32::min);
     memory::add_memory(&mut w, id, memory::mem(MemoryKind::Windfall, vec![], None, 0.9, 0.95, "Test windfall".into()));
     let c = &w.citizens[id as usize];

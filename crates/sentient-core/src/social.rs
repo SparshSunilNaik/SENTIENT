@@ -48,7 +48,7 @@ fn eligible_for_romance(w: &World, a: CitizenId, b: CitizenId) -> bool {
             return false;
         }
     }
-    chemistry(w.seed, a, b) > 0.62
+    chemistry(w.seed, a, b) > 0.7
 }
 
 pub fn interactions(w: &mut World, clock: &Clock) {
@@ -98,7 +98,7 @@ pub fn interactions(w: &mut World, clock: &Clock) {
                     if let Some(r) = rel(w, a, o) {
                         wt += r.familiarity * 0.8 + r.affinity.max(0.0) * 0.9;
                         // People steer clear of those they dislike (but confrontations still happen).
-                        wt *= (1.0 + r.affinity.min(0.0) * 0.8).max(0.15);
+                        wt *= (1.0 + r.affinity.min(0.0) * 1.6).max(0.05);
                     }
                     if ca.activity.partner == Some(o) {
                         wt += 6.0;
@@ -147,8 +147,8 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
     let grudge = person_valence(&w.citizens[a as usize], b, now).min(0.0).abs();
 
     let family = rel(w, a, b).map(|r| matches!(r.bond, Bond::Family | Bond::Partner)).unwrap_or(false);
-    let p_arg = (0.004
-        + (1.0 - pa.agreeableness) * (1.0 - pb.agreeableness) * 0.07
+    let p_arg = (0.003
+        + (1.0 - pa.agreeableness) * (1.0 - pb.agreeableness) * 0.055
         + stress * 0.035
         + (-aff_ab).max(0.0) * 0.2
         + grudge * 0.05
@@ -164,7 +164,7 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
         && aff_ab > 0.2
         && !w.citizens[a as usize].memories.iter().any(|m| m.kind == MemoryKind::Helped && now.saturating_sub(m.tick) < 3 * TICKS_PER_DAY);
     let p_help = if can_help { 0.05 + pa.agreeableness * 0.1 } else { 0.0 };
-    let p_flirt = if eligible_for_romance(w, a, b) && aff_ab > 0.3 && fam_ab > 0.25 { 0.25 } else { 0.0 };
+    let p_flirt = if eligible_for_romance(w, a, b) && aff_ab > 0.35 && fam_ab > 0.3 { 0.16 } else { 0.0 };
     let p_deep = if fam_ab > 0.25 { fam_ab * 0.3 * (pa.openness + pb.openness) * 0.5 + trust_ba * 0.08 } else { 0.0 };
 
     let mut argument_about: Option<String> = None;
@@ -186,7 +186,8 @@ pub fn interact(w: &mut World, a: CitizenId, b: CitizenId, building: Option<Buil
 
     match outcome {
         Outcome::Chat => {
-            let warm = 0.015 + compat * 0.035;
+            // Compatible people warm to each other; mismatched pairs stay lukewarm.
+            let warm = (0.005 + (compat - 0.68) * 0.13).max(0.002);
             adjust(w, a, b, warm, 0.006, 0.045);
             adjust(w, b, a, warm, 0.006, 0.045);
             let amt = if family { 5.0 } else { 10.0 };

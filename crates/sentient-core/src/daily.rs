@@ -167,6 +167,9 @@ fn people_daily(w: &mut World) {
                     r.affinity *= if r.affinity < 0.0 { 0.985 - forgiving * 0.01 } else { 0.993 };
                     r.romance *= 0.97;
                 }
+                if r.bond == Bond::None && r.affinity > 0.0 {
+                    r.affinity *= 0.996;
+                }
                 if r.bond == Bond::Partner {
                     r.romance = (r.romance * 0.998).max(0.3);
                 }
@@ -192,6 +195,22 @@ fn people_daily(w: &mut World) {
             }
             for v in c.venue_pref.values_mut() {
                 *v *= 0.99;
+            }
+        }
+        // --- relationships that have gone cold end
+        let cold: Vec<CitizenId> =
+            w.citizens[i].relations.iter().filter(|(_, r)| r.bond == Bond::Partner && r.affinity < 0.1).map(|(&o, _)| o).collect();
+        for o in cold {
+            if w.citizens[o as usize].active() && w.rng.chance(0.3) {
+                crate::social::breakup(w, cid, o);
+            }
+        }
+        // --- spending on things from outside town (holidays, online orders) grows with savings
+        {
+            let m = w.citizens[i].money;
+            if m > 500_000 {
+                let spend = (m - 500_000) / 100;
+                crate::economy::transfer(w, Account::Citizen(cid), Account::External, spend);
             }
         }
         // --- restlessness
