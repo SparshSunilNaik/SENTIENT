@@ -1,6 +1,6 @@
 //! The simulation thread: sole owner of the authoritative world and the database writer.
 
-use crate::store::{compress, decompress, Store};
+use crate::store::{compress, decompress, Store, MAX_SNAPSHOT_BYTES};
 use crate::{error, info, warn};
 use sentient_core::control::{self, Intervention, Mode};
 use sentient_core::time::TICKS_PER_DAY;
@@ -114,6 +114,7 @@ pub struct Engine {
     events_written: u64,
     started: Instant,
     recovery_notes: Vec<String>,
+    last_snapshot_bytes: u64,
     llm: std::sync::Arc<std::sync::Mutex<crate::llm::Llm>>,
 }
 
@@ -230,10 +231,32 @@ impl Engine {
             events_written: 0,
             started: Instant::now(),
             recovery_notes: notes,
+            last_snapshot_bytes: 0,
             llm: std::sync::Arc::new(std::sync::Mutex::new(crate::llm::Llm::load(&data_dir_for_llm))),
         };
         e.world.rebuild_occupancy();
         Ok(e)
+    }
+
+    /// A bug must never take the town down: log it, reload the last good save if the
+    /// in-memory world became inconsistent, and pause so the owner can see what happened.
+    fn recover_from_panic(&mut self, what: &str) {
+        error!("internal error during {what}; checking world consistency");
+        if !sentient_core::invariants::check(&self.world).is_empty() {
+            match open_world(&self.data_dir, &self.world_name) {
+                Ok((store, world, notes, _)) => {
+                    self.store = store;
+                    self.world = world;
+                    self.world.rebuild_occupancy();
+                    self.last_day = self.world.day();
+                    self.recovery_notes = notes;
+                    warn!("reloaded the last good save of '{}'", self.world_name);
+                }
+                Err(e) => error!("could not reload the last save: {e}"),
+            }
+        }
+        self.recovery_notes.push(format!("An internal error occurred during a {what}; the town was paused. See the log."));
+        self.paused = true;
     }
 
     pub fn set_paused(&mut self, p: bool) {
@@ -287,6 +310,7 @@ impl Engine {
         match self.store.save_snapshot(&self.world, kind, label) {
             Ok(id) => {
                 self.last_save_ms = t.elapsed().as_secs_f64() * 1000.0;
+                self.last_snapshot_bytes = self.store.list_snapshots().first().map(|s| s.size as u64).unwrap_or(0);
                 self.last_save = Instant::now();
                 Some(id)
             }
@@ -297,7 +321,7 @@ impl Engine {
         }
     }
 
-    fn frame_json(&mut self) -> String {
+    fn frame_json(&mut self, take_events: bool) -> String {
         let mut f = views::frame(&self.world);
         let o = f.as_object_mut().unwrap();
         o.insert("paused".into(), json!(self.paused));
@@ -305,7 +329,8 @@ impl Engine {
         o.insert("tps".into(), json!(if self.paused { 0.0 } else { SPEEDS[self.speed] }));
         o.insert("mode".into(), json!(self.mode));
         o.insert("world".into(), json!(self.world_name));
-        o.insert("events".into(), json!(std::mem::take(&mut self.toast)));
+        let events = if take_events { std::mem::take(&mut self.toast) } else { vec![] };
+        o.insert("events".into(), json!(events));
         f.to_string()
     }
 
@@ -316,7 +341,7 @@ impl Engine {
         if !force && (self.world.tick == self.last_frame_tick || self.last_frame.elapsed() < MIN_FRAME_INTERVAL) {
             return;
         }
-        let s = Arc::new(self.frame_json());
+        let s = Arc::new(self.frame_json(true));
         let _ = self.frames.send(s);
         self.last_frame = Instant::now();
         self.last_frame_tick = self.world.tick;
@@ -342,9 +367,9 @@ impl Engine {
                         return;
                     }
                     Ok((req, reply)) => {
-                        let r = self.handle(req, reply);
-                        if let Some(reply) = r {
-                            drop(reply);
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.handle(req, reply)));
+                        if r.is_err() {
+                            self.recover_from_panic("request");
                         }
                         self.broadcast(true);
                     }
@@ -365,7 +390,11 @@ impl Engine {
                 let start = Instant::now();
                 while acc >= 1.0 && start.elapsed() < LOOP_BUDGET {
                     let t = Instant::now();
-                    self.world.step();
+                    let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.world.step()));
+                    if stepped.is_err() {
+                        self.recover_from_panic("simulation step");
+                        break;
+                    }
                     let us = t.elapsed().as_secs_f64() * 1e6;
                     self.tick_time_ema = self.tick_time_ema * 0.98 + us * 0.02;
                     acc -= 1.0;
@@ -407,7 +436,7 @@ impl Engine {
         let w = &self.world;
         let result: Result<Reply, String> = match req {
             Request::Static => Self::ok(views::world_static(w)),
-            Request::Frame => Self::ok(serde_json::from_str(&self.frame_json()).unwrap()),
+            Request::Frame => Self::ok(serde_json::from_str(&self.frame_json(false)).unwrap()),
             Request::Summary => {
                 let mut v = views::summary(w);
                 let o = v.as_object_mut().unwrap();
@@ -483,8 +512,8 @@ impl Engine {
                 "lastSaveMs": self.last_save_ms, "lastLoadMs": self.last_load_ms, "eventsWritten": self.events_written,
                 "uptimeSec": self.started.elapsed().as_secs(), "db": self.store.counts(), "wsClients": self.frames.receiver_count(),
                 "pathCache": w.map.cache_stats(),
-                "memoryMB": crate::sysinfo::process_memory().map(|m| (m.0 as f64 / 1048576.0 * 10.0).round() / 10.0), "snapshotBytes": w.to_json().len(), "world": self.world_name,
-                "llm": self.llm.lock().map(|l| l.status()).unwrap_or(json!({"enabled": false})),
+                "memoryMB": crate::sysinfo::process_memory().map(|m| (m.0 as f64 / 1048576.0 * 10.0).round() / 10.0), "snapshotBytes": self.last_snapshot_bytes, "world": self.world_name,
+                "llm": self.llm.lock().unwrap_or_else(|e| e.into_inner()).status(),
             })),
             Request::Pause(p) => {
                 self.paused = p;
@@ -549,7 +578,7 @@ impl Engine {
                     let prompt = sentient_core::interview::prompt(w, citizen, &question);
                     let key = format!("{}:{}:{}:{}", self.world_name, citizen, w.tick / 60, question.to_lowercase());
                     let llm = self.llm.clone();
-                    let mut l = llm.lock().unwrap();
+                    let mut l = llm.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(hit) = l.cached(&key) {
                         Ok(Reply::Json(json!({"answer": hit, "source": "language model (cached)", "facts": facts})))
                     } else {
@@ -561,7 +590,7 @@ impl Engine {
                                 // Call the model off the simulation thread; fall back to the offline answer.
                                 std::thread::spawn(move || {
                                     let r = crate::llm::generate(&cfg, &prompt);
-                                    llm.lock().unwrap().record(key, &r);
+                                    llm.lock().unwrap_or_else(|e| e.into_inner()).record(key, &r);
                                     let v = match r {
                                         Ok((text, _, _)) => json!({"answer": text, "source": format!("language model ({})", cfg.model), "facts": facts}),
                                         Err(e) => json!({"answer": offline, "source": "offline", "note": format!("model unavailable: {e}"), "facts": facts}),
@@ -649,13 +678,23 @@ impl Engine {
         };
         let parent = self.world_name.clone();
         let name = self.unique_name(&parent);
-        let mut store = Store::open(&world_path(&self.data_dir, &name))?;
-        self.store.copy_history_to(&mut store, source.tick)?;
-        store.save_snapshot(&source, "branch", if label.is_empty() { "Branch point" } else { label })?;
-        store.set_meta("parent", &parent)?;
-        store.set_meta("fork_day", &(source.day() + 1).to_string())?;
-        store.set_meta("fork_tick", &source.tick.to_string())?;
-        drop(store);
+        let tmp = temp_path(&self.data_dir, &name);
+        let build = || -> Result<Store, String> {
+            let mut store = Store::open(&tmp)?;
+            self.store.copy_history_to(&mut store, source.tick)?;
+            store.save_snapshot(&source, "branch", if label.is_empty() { "Branch point" } else { label })?;
+            store.set_meta("parent", &parent)?;
+            store.set_meta("fork_day", &(source.day() + 1).to_string())?;
+            store.set_meta("fork_tick", &source.tick.to_string())?;
+            Ok(store)
+        };
+        match build() {
+            Ok(store) => finalize_world(store, &tmp, &world_path(&self.data_dir, &name))?,
+            Err(e) => {
+                remove_db_files(&tmp);
+                return Err(e);
+            }
+        }
         info!("branched '{parent}' at day {} into '{name}'", source.day() + 1);
         self.switch_world(&name)?;
         Ok(json!({"world": name, "parent": parent, "day": source.day() + 1}))
@@ -675,15 +714,20 @@ impl Engine {
     }
 
     fn import(&mut self, bytes: &[u8], name: &str) -> Result<Value, String> {
-        let raw = decompress(bytes).or_else(|_| Ok::<Vec<u8>, String>(bytes.to_vec()))?;
-        let mut world = World::from_json(&raw)?;
-        let issues = sentient_core::invariants::check(&world);
-        if !issues.is_empty() {
-            return Err(format!("imported world failed validation: {}", issues[0]));
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err("file too large".into());
         }
+        let raw = match decompress(bytes) {
+            Ok(r) => r,
+            Err(e) if e.contains("256 MB") => return Err(e),
+            Err(_) => bytes.to_vec(),
+        };
+        let mut world = World::from_json(&raw)?;
+        trial_run(&world)?;
         let name =
             if valid_name(name) && !world_path(&self.data_dir, name).exists() { name.to_string() } else { self.unique_name("imported") };
-        let mut store = Store::open(&world_path(&self.data_dir, &name))?;
+        let tmp = temp_path(&self.data_dir, &name);
+        let mut store = Store::open(&tmp)?;
         store.insert_events(&world.recent_events.iter().cloned().collect::<Vec<_>>())?;
         for ed in world.chronicle.iter() {
             store.put_edition(ed)?;
@@ -693,9 +737,63 @@ impl Engine {
         }
         world.outbox.clear();
         store.save_snapshot(&world, "imported", "Imported world")?;
-        drop(store);
+        finalize_world(store, &tmp, &world_path(&self.data_dir, &name))?;
         self.switch_world(&name)?;
         Ok(json!({"world": name}))
+    }
+}
+
+fn temp_path(data: &Path, name: &str) -> PathBuf {
+    worlds_dir(data).join(format!("{name}.db.partial"))
+}
+
+fn remove_db_files(p: &Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(PathBuf::from(format!("{}{suffix}", p.display())));
+    }
+}
+
+/// Close a fully written world database and move it into place atomically.
+fn finalize_world(store: Store, tmp: &Path, dest: &Path) -> Result<(), String> {
+    store.checkpoint();
+    drop(store);
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(PathBuf::from(format!("{}{suffix}", tmp.display())));
+    }
+    std::fs::rename(tmp, dest).map_err(|e| {
+        remove_db_files(tmp);
+        format!("could not finish writing the world: {e}")
+    })
+}
+
+/// Exercise an untrusted world (import) before accepting it: every view, then a simulated day,
+/// all inside a panic guard, followed by the invariant checks.
+pub fn trial_run(world: &World) -> Result<(), String> {
+    let issues = sentient_core::invariants::check(world);
+    if !issues.is_empty() {
+        return Err(format!("world failed validation: {}", issues[0]));
+    }
+    let mut w = world.clone();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        w.rebuild_occupancy();
+        let _ = views::world_static(&w);
+        let _ = views::frame(&w);
+        let _ = views::economy(&w);
+        let _ = views::society(&w, 0.1);
+        let _ = views::summary(&w);
+        for c in 0..w.citizens.len() as u32 {
+            let _ = views::citizen_detail(&w, c);
+        }
+        for b in 0..w.buildings.len() as u32 {
+            let _ = views::building_detail(&w, b);
+        }
+        w.run_days(1);
+        sentient_core::invariants::check(&w)
+    }));
+    match r {
+        Ok(v) if v.is_empty() => Ok(()),
+        Ok(v) => Err(format!("world became inconsistent when simulated: {}", v[0])),
+        Err(_) => Err("world could not be simulated safely".into()),
     }
 }
 
@@ -723,4 +821,28 @@ pub fn run_experiment(base: World, iv: Intervention, days: u32) -> Result<Value,
         "controlEvents": notable(&control), "treatedEvents": notable(&treated),
         "disclaimer": "This is a simulated experiment in a stylised toy society. It is not a prediction about real economies or people.",
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sentient_core::{new_world, WorldConfig};
+
+    #[test]
+    fn trial_run_rejects_tampered_worlds_and_accepts_good_ones() {
+        let mut w = new_world(5, WorldConfig { population: 30, ..Default::default() });
+        w.run_days(1);
+        assert!(trial_run(&w).is_ok());
+        let mut bad = w.clone();
+        for b in bad.businesses.iter_mut() {
+            b.owner = Some(4_000_000);
+        }
+        assert!(trial_run(&bad).is_err());
+        let mut bad2 = w.clone();
+        bad2.map.tiles.truncate(10);
+        assert!(trial_run(&bad2).is_err());
+        let mut bad3 = w;
+        bad3.citizens[0].activity.partner = Some(9_999);
+        assert!(trial_run(&bad3).is_err());
+    }
 }

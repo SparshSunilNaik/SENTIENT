@@ -395,10 +395,25 @@ pub fn depart(w: &mut World, cid: CitizenId, reason: &str) {
     if !w.citizens[cid as usize].active() {
         return;
     }
-    if let Some(b) = w.citizens[cid as usize].job.as_ref().map(|j| j.business) {
-        if w.businesses[b as usize].owner == Some(cid) {
-            w.businesses[b as usize].owner = None;
+    // Anything they owned passes to outside management.
+    for b in w.businesses.iter_mut() {
+        if b.owner == Some(cid) {
+            b.owner = None;
         }
+    }
+    // A partner left behind is free again; plans with the person leaving are cancelled.
+    let partners: Vec<CitizenId> =
+        w.citizens[cid as usize].relations.iter().filter(|(_, r)| r.bond == Bond::Partner).map(|(&o, _)| o).collect();
+    for o in partners {
+        for (x, y) in [(cid, o), (o, cid)] {
+            if let Some(r) = w.citizens[x as usize].relations.get_mut(&y) {
+                r.bond = Bond::Ex;
+                r.romance = 0.0;
+            }
+        }
+    }
+    for c in w.citizens.iter_mut() {
+        c.commitments.retain(|cm| cm.with != cid);
     }
     release_job(w, cid);
     leave_household(w, cid);

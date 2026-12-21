@@ -113,6 +113,10 @@ impl Llm {
         if self.usage.calls_today >= self.config.daily_call_limit {
             return Err("today's call limit has been reached".into());
         }
+        // Reserve the call now so concurrent requests cannot exceed the daily limit.
+        self.usage.calls_today += 1;
+        self.usage.total_calls += 1;
+        self.save_usage();
         Ok(())
     }
 
@@ -125,9 +129,8 @@ impl Llm {
         hit
     }
 
+    /// Account for a finished call (the call itself was counted by `permit`).
     pub fn record(&mut self, key: String, result: &Result<(String, u64, u64), String>) {
-        self.usage.calls_today += 1;
-        self.usage.total_calls += 1;
         match result {
             Ok((text, p, c)) => {
                 self.usage.prompt_tokens += p;
@@ -173,28 +176,33 @@ fn http_post_json(base: &str, path: &str, body: &str, timeout: Duration) -> Resu
     );
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
-    s.read_to_end(&mut raw).map_err(|e| format!("model timed out or disconnected: {e}"))?;
-    let text = String::from_utf8_lossy(&raw).to_string();
-    let (head, body) = text.split_once("\r\n\r\n").ok_or("malformed HTTP response")?;
+    s.take(8 * 1024 * 1024).read_to_end(&mut raw).map_err(|e| format!("model timed out or disconnected: {e}"))?;
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("malformed HTTP response")?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_string();
+    let body = &raw[split + 4..];
     let status = head.lines().next().unwrap_or("");
     if !status.contains(" 200") {
         return Err(format!("model endpoint answered: {status}"));
     }
     if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        // De-chunk
-        let mut out = String::new();
+        // De-chunk on bytes, then decode once (multi-byte characters may span chunks).
+        let mut out: Vec<u8> = Vec::new();
         let mut rest = body;
-        while let Some((size, after)) = rest.split_once("\r\n") {
-            let n = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
-            if n == 0 || after.len() < n {
+        while let Some(eol) = rest.windows(2).position(|w| w == b"\r\n") {
+            let size = std::str::from_utf8(&rest[..eol])
+                .ok()
+                .and_then(|t| usize::from_str_radix(t.trim().split(';').next().unwrap_or(""), 16).ok())
+                .unwrap_or(0);
+            let data = &rest[eol + 2..];
+            if size == 0 || data.len() < size {
                 break;
             }
-            out.push_str(&after[..n]);
-            rest = after[n..].trim_start_matches("\r\n");
+            out.extend_from_slice(&data[..size]);
+            rest = data[size..].strip_prefix(b"\r\n").unwrap_or(&data[size..]);
         }
-        return Ok(out);
+        return Ok(String::from_utf8_lossy(&out).to_string());
     }
-    Ok(body.to_string())
+    Ok(String::from_utf8_lossy(body).to_string())
 }
 
 #[cfg(test)]
@@ -206,6 +214,7 @@ mod tests {
     fn disabled_by_default_and_gated() {
         let dir = std::env::temp_dir().join(format!("sentient-llm-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::remove_file(dir.join("llm-usage.json"));
         let mut l = Llm::load(&dir);
         assert!(!l.config.enabled);
         assert!(l.permit("interview").is_err());
@@ -215,6 +224,7 @@ mod tests {
         l.config.daily_call_limit = 1;
         assert!(l.permit("interview").is_ok());
         l.record("k".into(), &Ok(("hi".into(), 10, 5)));
+        assert_eq!(l.usage.total_calls, 1);
         assert!(l.permit("interview").is_err(), "daily limit enforced");
         assert_eq!(l.usage.prompt_tokens + l.usage.completion_tokens, 15);
         assert_eq!(l.cached("k").as_deref(), Some("hi"));
@@ -250,5 +260,43 @@ mod tests {
         assert!(generate(&cfg, "hello").is_err());
         let https = LlmConfig { endpoint: "https://example.com".into(), ..cfg };
         assert!(generate(&https, "x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn chunked_responses_with_multibyte_text_decode() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let json = r#"{"response":"Café crème ☕","prompt_eval_count":3,"eval_count":4}"#.as_bytes();
+            // Split inside a multi-byte character on purpose.
+            let cut = json.iter().position(|&b| b == 0xC3).unwrap() + 1;
+            let (a, b) = json.split_at(cut);
+            let mut resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+            for part in [a, b] {
+                resp.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+                resp.extend_from_slice(part);
+                resp.extend_from_slice(b"\r\n");
+            }
+            resp.extend_from_slice(b"0\r\n\r\n");
+            let _ = c.write_all(&resp);
+        });
+        let cfg = LlmConfig {
+            enabled: true,
+            endpoint: format!("http://127.0.0.1:{port}"),
+            model: "m".into(),
+            timeout_secs: 5,
+            ..Default::default()
+        };
+        let (t, _, _) = generate(&cfg, "hi").unwrap();
+        assert_eq!(t, "Café crème ☕");
     }
 }

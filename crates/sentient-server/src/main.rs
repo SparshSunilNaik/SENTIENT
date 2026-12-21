@@ -131,7 +131,14 @@ fn serve(args: &Args) -> i32 {
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio runtime");
     let shutdown = Arc::new(tokio::sync::Notify::new());
-    let state = api::AppState { tx: tx.clone(), frames, web_dir: args.flags.get("web").map(PathBuf::from), shutdown: shutdown.clone() };
+    let state = api::AppState {
+        tx: tx.clone(),
+        frames,
+        web_dir: args.flags.get("web").map(PathBuf::from),
+        shutdown: shutdown.clone(),
+        port,
+        allow_any_host: args.has("allow-remote"),
+    };
     let addr = SocketAddr::new(host, port);
     let open = args.has("open");
     let result = rt.block_on(async move {

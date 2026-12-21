@@ -10,6 +10,18 @@ pub fn check(w: &World) -> Vec<String> {
     let nbiz = w.businesses.len() as u32;
     let nh = w.households.len() as u32;
 
+    // Structural sanity (also guards imported snapshots).
+    if w.map.tiles.len() != (w.map.width.max(0) * w.map.height.max(0)) as usize || w.map.width <= 0 || w.map.height <= 0 {
+        v.push("map tile count does not match its size".into());
+        return v;
+    }
+    if w.businesses.first().map(|b| b.kind != BizKind::TownHall).unwrap_or(true) {
+        v.push("business 0 must be the town hall".into());
+    }
+    if w.occupancy.len() > nb as usize {
+        v.push("occupancy index larger than building list".into());
+    }
+
     // Money conservation & non-negativity
     let total = w.total_money();
     if total != w.money_supply {
@@ -50,6 +62,15 @@ pub fn check(w: &World) -> Vec<String> {
         }
         if b.cash < 0 {
             v.push(format!("business {} negative cash", b.id));
+        }
+        if b.building >= nb {
+            v.push(format!("business {} has invalid building", b.id));
+        }
+        if b.owner.map(|o| o >= nc).unwrap_or(false) {
+            v.push(format!("business {} has invalid owner", b.id));
+        }
+        if b.applicants.iter().any(|&a| a >= nc) {
+            v.push(format!("business {} has invalid applicants", b.id));
         }
         if b.stock < 0 {
             v.push(format!("business {} negative stock", b.id));
@@ -101,8 +122,31 @@ pub fn check(w: &World) -> Vec<String> {
         if c.money < 0 {
             v.push(format!("citizen {} negative money", c.id));
         }
+        if c.household >= nh {
+            v.push(format!("citizen {} has invalid household", c.id));
+            continue;
+        }
+        if c.relations.keys().any(|&o| o >= nc)
+            || c.memories.iter().any(|m| m.participants.iter().any(|&p| p >= nc) || m.location.map(|l| l >= nb).unwrap_or(false))
+        {
+            v.push(format!("citizen {} references invalid ids", c.id));
+        }
+        if c.job.as_ref().map(|j| j.business >= nbiz).unwrap_or(false) {
+            v.push(format!("citizen {} job references invalid business", c.id));
+        }
         if !c.active() {
             continue;
+        }
+        if c.activity.partner.map(|p| p >= nc).unwrap_or(false)
+            || c.venue_pref.keys().any(|&b| b >= nb)
+            || c.unreachable.iter().any(|u| u.0 >= nb)
+        {
+            v.push(format!("citizen {} activity or preferences reference invalid ids", c.id));
+        }
+        if let Some(p) = c.partner() {
+            if !w.citizens[p as usize].active() {
+                v.push(format!("citizen {} is partnered to someone who left town", c.id));
+            }
         }
         if c.household >= nh || !w.households[c.household as usize].members.contains(&c.id) {
             v.push(format!("citizen {} not in their household", c.id));

@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub const DB_SCHEMA_VERSION: i64 = 1;
+pub const DB_SCHEMA_VERSION: i64 = 2;
 const AUTO_SNAPSHOTS_KEPT: i64 = 12;
 
 pub struct Store {
@@ -68,10 +68,16 @@ pub fn compress(bytes: &[u8]) -> Vec<u8> {
     e.finish().expect("in-memory finish")
 }
 
+/// Largest decompressed snapshot accepted (a 500-resident world is ~8 MB).
+pub const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
+
 pub fn decompress(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut d = ZlibDecoder::new(bytes);
+    let mut d = ZlibDecoder::new(bytes).take(MAX_SNAPSHOT_BYTES + 1);
     let mut out = Vec::new();
     d.read_to_end(&mut out).map_err(|e| format!("decompress: {e}"))?;
+    if out.len() as u64 > MAX_SNAPSHOT_BYTES {
+        return Err("snapshot is larger than 256 MB when decompressed; refusing it".into());
+    }
     Ok(out)
 }
 
@@ -115,7 +121,33 @@ impl Store {
             .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| e.to_string())?;
         }
+        if v < 2 {
+            // v2: index events by the residents involved (fast life timelines), backfilled from v1 data.
+            let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS event_actors (event_id INTEGER NOT NULL, citizen INTEGER NOT NULL, PRIMARY KEY (citizen, event_id)) WITHOUT ROWID;",
+            )
+            .map_err(|e| e.to_string())?;
+            {
+                let mut st = tx.prepare("SELECT id, actors FROM events").map_err(|e| e.to_string())?;
+                let rows: Vec<(i64, String)> =
+                    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
+                let mut ins =
+                    tx.prepare("INSERT OR IGNORE INTO event_actors(event_id, citizen) VALUES (?1, ?2)").map_err(|e| e.to_string())?;
+                for (id, actors) in rows {
+                    for c in serde_json::from_str::<Vec<i64>>(&actors).unwrap_or_default() {
+                        ins.execute(params![id, c]).map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            tx.execute_batch("PRAGMA user_version = 2;").map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+        }
         Ok(())
+    }
+
+    fn prune_orphan_actors(&self) {
+        let _ = self.conn.execute("DELETE FROM event_actors WHERE event_id NOT IN (SELECT id FROM events)", []);
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
@@ -223,6 +255,7 @@ impl Store {
         let day = (tick / sentient_core::time::TICKS_PER_DAY) as i64;
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM events WHERE tick > ?1", params![tick as i64]).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM event_actors WHERE event_id NOT IN (SELECT id FROM events)", []).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM editions WHERE day >= ?1", params![day]).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM stats WHERE day >= ?1", params![day]).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
@@ -237,10 +270,15 @@ impl Store {
             let mut st = tx
                 .prepare_cached("INSERT OR REPLACE INTO events(id, tick, day, kind, importance, actors, building, business, amount, text) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
                 .map_err(|e| e.to_string())?;
+            let mut actors =
+                tx.prepare_cached("INSERT OR IGNORE INTO event_actors(event_id, citizen) VALUES (?1, ?2)").map_err(|e| e.to_string())?;
             for e in events {
                 // Mundane low-importance events are kept in memory only.
                 if e.importance < 12 {
                     continue;
+                }
+                for a in &e.actors {
+                    actors.execute(params![e.id as i64, *a as i64]).map_err(|e| e.to_string())?;
                 }
                 st.execute(params![
                     e.id as i64,
@@ -337,16 +375,8 @@ impl Store {
             sql.push_str(&format!(" AND kind = ?{}", args.len()));
         }
         if let Some(c) = citizen {
-            // actors is a JSON array like [3,17]; match the element exactly.
-            args.push(format!("%[{c},%").into());
-            let a = args.len();
-            args.push(format!("%,{c},%").into());
-            let b = args.len();
-            args.push(format!("%,{c}]").into());
-            let cc = args.len();
-            args.push(format!("[{c}]").into());
-            let d = args.len();
-            sql.push_str(&format!(" AND (actors LIKE ?{a} OR actors LIKE ?{b} OR actors LIKE ?{cc} OR actors = ?{d})"));
+            args.push((c as i64).into());
+            sql.push_str(&format!(" AND id IN (SELECT event_id FROM event_actors WHERE citizen = ?{})", args.len()));
         }
         if let Some(b) = building {
             args.push((b as i64).into());
@@ -385,7 +415,9 @@ impl Store {
         if cutoff <= 0 {
             return Ok(0);
         }
-        self.conn.execute("DELETE FROM events WHERE day < ?1 AND importance < 30", params![cutoff]).map_err(|e| e.to_string())
+        let n = self.conn.execute("DELETE FROM events WHERE day < ?1 AND importance < 30", params![cutoff]).map_err(|e| e.to_string())?;
+        self.prune_orphan_actors();
+        Ok(n)
     }
 
     pub fn counts(&self) -> Value {
@@ -422,10 +454,17 @@ impl Store {
                 .prepare("SELECT id, tick, day, kind, importance, actors, building, business, amount, text FROM events WHERE tick <= ?1")
                 .map_err(|e| e.to_string())?;
             let mut ins = tx.prepare("INSERT OR REPLACE INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)").map_err(|e| e.to_string())?;
+            let mut ins_actor =
+                tx.prepare("INSERT OR IGNORE INTO event_actors(event_id, citizen) VALUES (?1, ?2)").map_err(|e| e.to_string())?;
             let mut rows = st.query(params![tick as i64]).map_err(|e| e.to_string())?;
             while let Some(r) = rows.next().map_err(|e| e.to_string())? {
                 let vals: Vec<rusqlite::types::Value> = (0..10).map(|i| r.get::<_, rusqlite::types::Value>(i).unwrap()).collect();
                 ins.execute(rusqlite::params_from_iter(vals.iter())).map_err(|e| e.to_string())?;
+                let id: i64 = r.get(0).unwrap_or(0);
+                let actors: String = r.get(5).unwrap_or_default();
+                for c in serde_json::from_str::<Vec<i64>>(&actors).unwrap_or_default() {
+                    ins_actor.execute(params![id, c]).map_err(|e| e.to_string())?;
+                }
             }
             for table in ["editions", "stats"] {
                 let mut st = self.conn.prepare(&format!("SELECT day, data FROM {table} WHERE day < ?1")).map_err(|e| e.to_string())?;

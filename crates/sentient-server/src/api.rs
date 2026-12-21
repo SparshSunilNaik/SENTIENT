@@ -28,6 +28,32 @@ pub struct AppState {
     pub frames: broadcast::Sender<Arc<String>>,
     pub web_dir: Option<PathBuf>,
     pub shutdown: Arc<tokio::sync::Notify>,
+    /// Port the server listens on, for Host/Origin checks.
+    pub port: u16,
+    /// Extra host names allowed when the owner explicitly opts in to remote access.
+    pub allow_any_host: bool,
+}
+
+/// Only this machine may use the API. Browsers attach the page's origin to cross-site
+/// requests, and DNS-rebinding attacks show up as a foreign Host header; both are refused.
+fn local_authority(value: &str, port: u16) -> bool {
+    let v = value.trim().to_ascii_lowercase();
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| v == format!("{h}:{port}") || (port == 80 && v == *h))
+}
+
+async fn guard(State(s): State<AppState>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    if !s.allow_any_host {
+        let host_ok = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).map(|h| local_authority(h, s.port)).unwrap_or(false);
+        let origin_ok = match req.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
+            None => true,
+            Some(o) => o.strip_prefix("http://").map(|a| local_authority(a, s.port)).unwrap_or(false),
+        };
+        if !host_ok || !origin_ok {
+            return (StatusCode::FORBIDDEN, Json(json!({"error": "SENTIENT only accepts requests from this computer's own pages"})))
+                .into_response();
+        }
+    }
+    next.run(req).await
 }
 
 async fn ask(st: &AppState, req: Request) -> Result<Reply, String> {
@@ -201,6 +227,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/ws", get(ws_handler))
         .fallback(static_handler)
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
 }
@@ -242,8 +269,10 @@ async fn static_handler(State(s): State<AppState>, uri: Uri) -> Response {
         return (StatusCode::NOT_FOUND, Json(json!({"error": "unknown endpoint"}))).into_response();
     }
     if let Some(dir) = &s.web_dir {
+        // Only plain relative components: no "..", no drive letters, no absolute paths.
+        let safe = std::path::Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)));
         let p = dir.join(path);
-        let p = if p.is_file() && !path.contains("..") { p } else { dir.join("index.html") };
+        let p = if safe && p.is_file() { p } else { dir.join("index.html") };
         return match std::fs::read(&p) {
             Ok(b) => {
                 let mime = mime_guess::from_path(&p).first_or_octet_stream();
@@ -270,3 +299,18 @@ async fn static_handler(State(s): State<AppState>, uri: Uri) -> Response {
 
 #[allow(dead_code)]
 fn _value(_: Value) {}
+
+#[cfg(test)]
+mod tests {
+    use super::local_authority;
+
+    #[test]
+    fn only_local_hosts_and_origins_are_accepted() {
+        assert!(local_authority("127.0.0.1:7878", 7878));
+        assert!(local_authority("localhost:7878", 7878));
+        assert!(!local_authority("attacker.example", 7878));
+        assert!(!local_authority("attacker.example:7878", 7878));
+        assert!(!local_authority("127.0.0.1:9999", 7878));
+        assert!(!local_authority("127.0.0.1.evil.com:7878", 7878));
+    }
+}
