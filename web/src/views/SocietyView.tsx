@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '../api';
 import { REL_COLOR } from '../components/CitizenInspector';
 import { go } from '../route';
+import Community from '../components/Community';
 
 interface Node extends SimulationNodeDatum {
   id: number;
@@ -54,7 +55,7 @@ function communities(nodes: Node[], edges: Edge[]) {
   return ranked.length;
 }
 
-export default function SocietyView() {
+export default function SocietyView({ arg }: { arg?: string }) {
   const [data, setData] = useState<{ nodes: Node[]; edges: Edge[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState<Set<string>>(new Set(['Partner', 'Family', 'Close friend', 'Friend', 'Rival']));
@@ -231,6 +232,7 @@ export default function SocietyView() {
           </div>
         )}
       </div>
+      <Community key={arg ?? ''} arg={arg} />
     </main>
   );
 }

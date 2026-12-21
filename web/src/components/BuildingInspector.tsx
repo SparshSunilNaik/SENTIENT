@@ -17,6 +17,8 @@ interface BuildingDetail {
   occupants: { id: number; name: string; activity: string }[];
   residents: { id: number; name: string }[];
   events: { id: number; day: number; text: string }[];
+  district?: string;
+  construction?: { target: string; name: string; started: number; finish: number; reason: string } | null;
   businessDetail: null | {
     name: string;
     kind: string;
@@ -34,6 +36,7 @@ interface BuildingDetail {
     distress: number;
     profit7: number;
     public: boolean;
+    explain?: string[];
     history: { day: number; revenue: number; wages: number; supplies: number; customers: number; visitors: number; units: number }[];
   };
 }
@@ -67,6 +70,7 @@ export default function BuildingInspector({ id }: { id: number }) {
         </div>
         <div className="muted">
           {biz ? `${biz.kind} on ${b.street}` : `${b.label}${b.kind === 'Park' ? '' : `, ${b.street}`}`}
+          {b.district ? `, ${b.district}` : ''}
           {b.blocked && <span className="pill bad" style={{ marginLeft: 8 }}>entrance blocked</span>}
           {biz && biz.status !== 'Open' && <span className="pill bad" style={{ marginLeft: 8 }}>closed</span>}
         </div>
@@ -91,9 +95,25 @@ export default function BuildingInspector({ id }: { id: number }) {
           </dl>
         </>
       )}
+      {b.construction && (
+        <>
+          <h3>Under construction</h3>
+          <p style={{ margin: 0 }}>
+            {b.construction.name}: {b.construction.target.toLowerCase()}. Work began on day {b.construction.started + 1} and should finish around day {b.construction.finish + 1}.
+          </p>
+          {b.construction.reason && <p className="muted" style={{ marginTop: 4 }}>Why: {b.construction.reason}</p>}
+        </>
+      )}
       {biz && (
         <>
           <h3>The business</h3>
+          {biz.explain && biz.explain.length > 0 && (
+            <ul className="explain">
+              {biz.explain.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          )}
           <dl className="facts">
             {biz.owner && (
               <>

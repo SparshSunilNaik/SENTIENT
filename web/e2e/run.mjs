@@ -6,6 +6,8 @@ const base = process.argv[2] ?? 'http://127.0.0.1:7878';
 const channel = process.argv[3] ?? 'chrome';
 const browser = await chromium.launch({ channel, headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// The first-run welcome guide is covered by its own check; skip it elsewhere.
+await page.addInitScript(() => localStorage.setItem('sentient.guide', 'seen'));
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 let failures = 0;
@@ -92,6 +94,38 @@ await check('asking a resident answers offline from their state', async () => {
   const t = await page.textContent('.drawer .decision p');
   assert(t && t.length > 10, 'empty answer');
 });
+await check('the Mind tab shows plans, values and what they know', async () => {
+  await page.click('.drawer [role=tab]:has-text("Mind")');
+  await page.waitForSelector('.drawer h3:has-text("What they know")', { timeout: 10000 });
+  await page.waitForSelector('.drawer h3:has-text("What matters to them")', { timeout: 10000 });
+});
+await check('the life story is written in chapters from the records', async () => {
+  await page.click('.drawer [role=tab]:has-text("Life story")');
+  await page.waitForSelector('.drawer .chapter h3', { timeout: 10000 });
+  const t = await page.textContent('.drawer .chapter p');
+  assert(t && t.length > 20, 'empty chapter');
+});
+await check('Happening now lists news with a way to see it', async () => {
+  await page.click('.happening button:has-text("Happening now")');
+  await page.waitForSelector('.happening-list', { timeout: 5000 });
+  await page.click('.happening button:has-text("Hide news")');
+});
+await check('settings hold sound (off by default) and keyboard help', async () => {
+  await page.click('button.gear');
+  await page.waitForSelector('.popover h2:has-text("Settings")', { timeout: 5000 });
+  const on = await page.isChecked('.popover input[type=checkbox] >> nth=0');
+  assert(!on, 'sound should be off by default');
+  await page.click('.popover button[aria-label="Close settings"]');
+});
+await check('spectator mode runs an automatic camera and exits with Escape', async () => {
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('v');
+  await page.waitForSelector('.spectator .spec-clock', { timeout: 5000 });
+  await page.waitForFunction(() => document.body.classList.contains('spectating'), null, { timeout: 3000 });
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.spectator'), null, { timeout: 5000 });
+});
 await check('H hides the interface for cinematic viewing', async () => {
   await page.keyboard.press('Escape');
   await page.keyboard.press('h');
@@ -127,6 +161,10 @@ await check('society graph is interactive', async () => {
   }
   assert(opened, 'clicking around the centre never selected a person');
 });
+await check('society shows clubs, rumours and the talk of the town', async () => {
+  await page.waitForSelector('h2:has-text("Clubs")', { timeout: 10000 });
+  await page.waitForSelector('h2:has-text("Rumours")', { timeout: 10000 });
+});
 await check('economy shows indicators and businesses', async () => {
   await page.goto(base + '/#/economy');
   await page.waitForSelector('.kpi .v', { timeout: 10000 });
@@ -135,6 +173,11 @@ await check('economy shows indicators and businesses', async () => {
 await check('chronicle prints an edition and searches history', async () => {
   await page.goto(base + '/#/chronicle');
   await page.waitForSelector('.masthead .title', { timeout: 10000 });
+  const cite = page.locator('.cite button.link').first();
+  if (await cite.count()) {
+    await cite.click();
+    await page.waitForSelector('.cite .record', { timeout: 10000 });
+  }
   await page.click('[role=tab]:has-text("Search the archive")');
   await page.waitForSelector('.timeline li', { timeout: 10000 });
 });
@@ -146,6 +189,22 @@ await check('saving from the laboratory records a snapshot', async () => {
   await page.waitForSelector('.notice:has-text("Saved")', { timeout: 10000 });
   const after = (await api('/api/snapshots')).length;
   assert(after >= Math.min(before + 1, 12 + 10), 'snapshot count did not grow');
+});
+await check('the laboratory lists the scenario library', async () => {
+  await page.waitForSelector('h2:has-text("Scenario library")', { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('button').length && [...document.querySelectorAll('button')].filter((b) => b.textContent === 'Create and open').length >= 6, null, { timeout: 10000 });
+});
+await check('the welcome guide appears on first run, once', async () => {
+  const fresh = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  fresh.on('pageerror', (e) => errors.push(String(e)));
+  await fresh.goto(base + '/');
+  await fresh.waitForSelector('.guide', { timeout: 10000 });
+  await fresh.click('.guide button:has-text("Start watching")');
+  await fresh.reload();
+  await fresh.waitForSelector('.topbar', { timeout: 10000 });
+  await fresh.waitForTimeout(800);
+  assert((await fresh.locator('.guide').count()) === 0, 'guide shown again');
+  await fresh.close();
 });
 await check('no uncaught page errors', async () => {
   assert(errors.length === 0, errors.join(' | '));

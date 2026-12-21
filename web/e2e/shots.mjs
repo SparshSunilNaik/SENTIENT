@@ -9,6 +9,8 @@ const channel = process.argv[4] ?? 'chrome';
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel, headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+// The first-run welcome guide is covered by its own check; skip it elsewhere.
+await page.addInitScript(() => localStorage.setItem('sentient.guide', 'seen'));
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

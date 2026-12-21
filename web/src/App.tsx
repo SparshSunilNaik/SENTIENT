@@ -9,6 +9,8 @@ import SocietyView from './views/SocietyView';
 import EconomyView from './views/EconomyView';
 import ChronicleView from './views/ChronicleView';
 import LabView from './views/LabView';
+import Settings from './components/Settings';
+import Guide, { guideSeen } from './components/Guide';
 
 const PAGES: { id: Page; label: string }[] = [
   { id: 'world', label: 'World' },
@@ -40,7 +42,7 @@ export function TimeControls() {
   );
 }
 
-function TopBar({ page }: { page: Page }) {
+function TopBar({ page, onSettings }: { page: Page; onSettings: () => void }) {
   const f = useFrame();
   const status = useLiveStatus();
   const { world } = useWorld();
@@ -78,6 +80,9 @@ function TopBar({ page }: { page: Page }) {
           </div>
         )}
         <TimeControls />
+        <button className="gear" onClick={onSettings} aria-label="Settings" title="Settings">
+          ⚙
+        </button>
       </div>
     </header>
   );
@@ -88,6 +93,10 @@ export default function App() {
   const { error } = useWorld();
   const status = useLiveStatus();
   const [cinematic, setCinematic] = useState(false);
+  const [spectate, setSpectate] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [guide, setGuide] = useState(() => !guideSeen());
+  const { world } = useWorld();
   const isWorld = route.page === 'world';
 
   useEffect(() => {
@@ -102,6 +111,8 @@ export default function App() {
         post('/api/control', { action: 'speed', speed: Number(e.key) - 1 });
       } else if ((e.key === 'h' || e.key === 'H') && isWorld) {
         setCinematic((c) => !c);
+      } else if ((e.key === 'v' || e.key === 'V') && isWorld) {
+        setSpectate((s) => !s);
       } else if (e.key === 'Escape') {
         setCinematic(false);
       }
@@ -115,15 +126,17 @@ export default function App() {
 
   return (
     <div className={`app ${isWorld ? '' : 'page-mode'} ${cinematic && isWorld ? 'cinematic' : ''}`}>
-      <TopBar page={route.page} />
+      <TopBar page={route.page} onSettings={() => setSettings((s) => !s)} />
+      {settings && <Settings onClose={() => setSettings(false)} onGuide={() => { setSettings(false); setGuide(true); }} />}
+      {guide && <Guide town={world?.town ?? ''} onClose={() => setGuide(false)} />}
       {error && status !== 'live' && (
         <div className="page">
           <div className="error">{error}</div>
         </div>
       )}
-      {isWorld && <WorldView arg={route.arg} cinematic={cinematic} />}
+      {isWorld && <WorldView arg={route.arg} cinematic={cinematic} spectate={spectate} onSpectate={setSpectate} />}
       {route.page === 'residents' && <ResidentsView arg={route.arg} />}
-      {route.page === 'society' && <SocietyView />}
+      {route.page === 'society' && <SocietyView arg={route.arg} />}
       {route.page === 'economy' && <EconomyView />}
       {route.page === 'chronicle' && <ChronicleView arg={route.arg} />}
       {route.page === 'lab' && <LabView />}

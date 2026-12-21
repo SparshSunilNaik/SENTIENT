@@ -6,6 +6,8 @@ const channel = process.argv[3] ?? 'chrome';
 const label = process.argv[4] ?? '';
 const browser = await chromium.launch({ channel, headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+// The first-run welcome guide is covered by its own check; skip it elsewhere.
+await page.addInitScript(() => localStorage.setItem('sentient.guide', 'seen'));
 await page.goto(base + '/#/world');
 await page.waitForFunction(() => window.__renderer && window.__frame, null, { timeout: 60000 });
 await page.evaluate(() => fetch('/api/control', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'resume' }) }));

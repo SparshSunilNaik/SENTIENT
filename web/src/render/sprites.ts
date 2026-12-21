@@ -3,7 +3,7 @@
 // lit-window layers so lighting can blend cheaply every frame.
 
 import type { BuildingInfo, Look } from '../api';
-import { BOTTOMS, BRICK, HAIR, PLASTER, ROOFS, SKIN, TOPS, mix, shade } from './color';
+import { BOTTOMS, BRICK, HAIR, PLASTER, ROOFS, SKIN, TOPS, mix, shade, toHex } from './color';
 import { FLOOR, HALF_H, HALF_W, hash, iso } from './iso';
 
 export interface Sprite {
@@ -150,7 +150,7 @@ interface Style {
   wall: string;
   roof: string;
   trim: string;
-  roofType: 'gable' | 'flat' | 'saw' | 'civic';
+  roofType: 'gable' | 'flat' | 'saw' | 'civic' | 'hip';
   awning?: [string, string];
   sign?: string;
   glass: string;
@@ -162,7 +162,11 @@ function styleFor(b: BuildingInfo): Style {
   const glass = '#8FB3C9';
   switch (b.kind) {
     case 'House':
-      return { wall: pick(PLASTER, 1), roof: pick(ROOFS, 2), trim: '#F6F1E6', roofType: 'gable', glass };
+      return { wall: pick(PLASTER, 1), roof: pick(ROOFS, 2), trim: '#F6F1E6', roofType: r(5) < 0.35 ? 'hip' : 'gable', glass };
+    case 'School':
+      return { wall: '#B9654A', roof: '#3F6E6A', trim: '#F3E9D2', roofType: 'flat', glass, sign: 'SCHOOL', awning: undefined };
+    case 'Construction':
+      return { wall: '#C9B79A', roof: '#8A7B66', trim: '#E8DCC6', roofType: 'flat', glass: '#5D6670' };
     case 'Apartment':
       return { wall: r(3) < 0.5 ? pick(BRICK, 1) : pick(PLASTER, 1), roof: '#6B6F78', trim: '#EFE8DA', roofType: 'flat', glass };
     case 'Office':
@@ -193,11 +197,80 @@ function heightOf(b: BuildingInfo): number {
 }
 
 /** Paint a building. Returns the list of window polygons that can light up. */
+function paintConstruction(p: Painter, b: BuildingInfo) {
+  const { w, h } = p;
+  const g = p.g;
+  const outline = 'rgba(24,20,30,0.35)';
+  const r = (k: number) => hash(b.style, k);
+  // Dug-over ground and a site fence.
+  p.poly([p.P(-0.1, -0.1, 0), p.P(w + 0.1, -0.1, 0), p.P(w + 0.1, h + 0.1, 0), p.P(-0.1, h + 0.1, 0)], '#8C7556', outline);
+  for (let i = 0; i < 18; i++) {
+    const [x, y] = p.P(r(i) * w, r(i + 40) * h, 0);
+    g.fillStyle = i % 2 ? '#7A6448' : '#A38B68';
+    g.fillRect(x - 2, y - 1, 4, 2);
+  }
+  // Half-built walls rising.
+  const H = FLOOR * 1.4 + 6;
+  p.poly([p.P(0.2, h - 0.2, 0), p.P(w - 0.2, h - 0.2, 0), p.P(w - 0.2, h - 0.2, H), p.P(0.2, h - 0.2, H)], '#C9B79A', outline);
+  p.poly([p.P(w - 0.2, h - 0.2, 0), p.P(w - 0.2, 0.2, 0), p.P(w - 0.2, 0.2, H * 0.7), p.P(w - 0.2, h - 0.2, H)], '#A89778', outline);
+  for (let u = 0.5; u < w - 0.3; u += 0.6) p.poly([p.P(u, h - 0.2, 8), p.P(u + 0.25, h - 0.2, 8), p.P(u + 0.25, h - 0.2, 18), p.P(u, h - 0.2, 18)], '#3E4652');
+  // Scaffolding
+  g.strokeStyle = '#6F7A86';
+  g.lineWidth = 1;
+  for (let u = 0; u <= w; u += w / 3) {
+    const [x0, y0] = p.P(u, h + 0.25, 0);
+    const [, y1] = p.P(u, h + 0.25, H + 16);
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x0, y1);
+    g.stroke();
+  }
+  for (const z of [10, 22, H + 8]) {
+    const [ax, ay] = p.P(0, h + 0.25, z);
+    const [bx, by] = p.P(w, h + 0.25, z);
+    g.strokeStyle = '#D9A441';
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(bx, by);
+    g.stroke();
+  }
+  // Crane
+  const [cx, cy] = p.P(w * 0.25, h * 0.3, 0);
+  g.strokeStyle = '#E0A33A';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(cx, cy);
+  g.lineTo(cx, cy - 95);
+  g.lineTo(cx + 62, cy - 95);
+  g.moveTo(cx, cy - 95);
+  g.lineTo(cx - 18, cy - 95);
+  g.stroke();
+  g.lineWidth = 0.8;
+  g.beginPath();
+  g.moveTo(cx, cy - 108);
+  g.lineTo(cx + 62, cy - 95);
+  g.moveTo(cx, cy - 108);
+  g.lineTo(cx - 18, cy - 95);
+  g.moveTo(cx + 44, cy - 95);
+  g.lineTo(cx + 44, cy - 48);
+  g.stroke();
+  g.fillStyle = '#6F7A86';
+  g.fillRect(cx - 22, cy - 98, 8, 7);
+  g.fillStyle = '#B9A27E';
+  g.fillRect(cx + 38, cy - 48, 12, 6);
+  // Fence along the front
+  for (let u = 0; u < w; u += 0.25) p.quadL(u, 0, u + 0.18, 7, u % 0.5 < 0.25 ? '#D94B3B' : '#F3EFE4');
+}
+
 function paintBuilding(p: Painter, b: BuildingInfo, s: Style) {
   const { w, h } = p;
   const H = heightOf(b);
   const g = p.g;
   const outline = 'rgba(24,20,30,0.35)';
+  if (b.kind === 'Construction') {
+    paintConstruction(p, b);
+    return;
+  }
   // Ground shadow (towards the bottom-right, sun from the upper left).
   g.fillStyle = 'rgba(20,24,30,0.22)';
   p.poly([p.P(w, 0, 0), p.P(w + 0.6, 0.3, 0), p.P(w + 0.6, h + 0.6, 0), p.P(0.3, h + 0.6, 0), p.P(0, h, 0), p.P(w, h, 0)], 'rgba(20,24,30,0.2)');
@@ -330,6 +403,29 @@ function paintBuilding(p: Painter, b: BuildingInfo, s: Style) {
 
   // Roof
   roof(p, b, s, H, outline);
+
+  if (b.kind === 'School') {
+    // Bell tower and flag
+    const tx = w * 0.5 - 0.3;
+    const ty = h * 0.5 - 0.3;
+    const T = H + 26;
+    p.poly([p.P(tx, ty + 0.6, H), p.P(tx + 0.6, ty + 0.6, H), p.P(tx + 0.6, ty + 0.6, T), p.P(tx, ty + 0.6, T)], '#C47A5A', outline);
+    p.poly([p.P(tx + 0.6, ty + 0.6, H), p.P(tx + 0.6, ty, H), p.P(tx + 0.6, ty, T), p.P(tx + 0.6, ty + 0.6, T)], '#9A5A45', outline);
+    p.poly([p.P(tx - 0.08, ty + 0.68, T), p.P(tx + 0.68, ty + 0.68, T), p.P(tx + 0.3, ty + 0.3, T + 16)], '#3F6E6A', outline);
+    const [bx, by] = p.P(tx + 0.3, ty + 0.6, T - 8);
+    g.fillStyle = '#E8C46A';
+    g.beginPath();
+    g.arc(bx, by, 2.6, 0, Math.PI * 2);
+    g.fill();
+    const [fx, fy] = p.P(w - 0.3, h * 0.2, H);
+    g.strokeStyle = '#3E4652';
+    g.beginPath();
+    g.moveTo(fx, fy);
+    g.lineTo(fx, fy - 30);
+    g.stroke();
+    g.fillStyle = '#F4B860';
+    g.fillRect(fx, fy - 30, 11, 7);
+  }
 
   // Outdoor details
   if (b.kind === 'Cafe' && doorFace === 'L') {
@@ -480,6 +576,24 @@ function roof(p: Painter, b: BuildingInfo, s: Style, H: number, outline: string)
     g.stroke();
     return;
   }
+  if (s.roofType === 'hip') {
+    const R = Math.min(w, h) * 11 + 6;
+    const ov = 0.12;
+    const inset = Math.min(w, h) / 2;
+    const a: Pt = p.P(inset, h / 2, H + R);
+    const bb: Pt = p.P(w - inset + 0.001, h / 2, H + R);
+    p.poly([p.P(-ov, -ov, H), p.P(w + ov, -ov, H), bb, a], shade(s.roof, -0.2), outline);
+    p.poly([p.P(-ov, -ov, H), a, p.P(-ov, h + ov, H - 2)], shade(s.roof, 0.05), outline);
+    p.poly([p.P(w + ov, h + ov, H - 2), p.P(w + ov, -ov, H), bb], shade(s.roof, -0.15), outline);
+    p.poly([p.P(-ov, h + ov, H - 2), p.P(w + ov, h + ov, H - 2), bb, a], s.roof, outline);
+    roofLines(p, s, (t) => [p.P(-ov + t * (w + 2 * ov), h + ov, H - 2), p.P(Math.min(Math.max(-ov + t * (w + 2 * ov), inset), w - inset), h / 2, H + R)], w * 5);
+    const cx = w * 0.72;
+    const cy = h * 0.35;
+    const z0 = H + R * 0.35;
+    p.poly([p.P(cx, cy + 0.22, z0), p.P(cx + 0.22, cy + 0.22, z0), p.P(cx + 0.22, cy + 0.22, z0 + 14), p.P(cx, cy + 0.22, z0 + 14)], '#9A5A45', outline);
+    p.poly([p.P(cx + 0.22, cy + 0.22, z0), p.P(cx + 0.22, cy, z0), p.P(cx + 0.22, cy, z0 + 14), p.P(cx + 0.22, cy + 0.22, z0 + 14)], '#7A4434', outline);
+    return;
+  }
   // Gable roof along the longer axis.
   const R = Math.min(w, h) * 13 + 6;
   const ov = 0.12;
@@ -526,9 +640,13 @@ function roofLines(p: Painter, s: Style, at: (t: number) => [Pt, Pt], n: number)
 }
 
 /** Render a building into day/night/lit sprites. Anchor = the building's north corner. */
-export function buildingSprite(b: BuildingInfo, scale: number): Sprite {
+export function buildingSprite(b: BuildingInfo, scale: number, snow = false): Sprite {
   const s = styleFor(b);
-  const H = heightOf(b) + (s.roofType === 'civic' ? 62 : s.roofType === 'gable' ? Math.min(b.w, b.h) * 13 + 30 : 34);
+  if (snow) {
+    // Winter: snow lies on the roofs.
+    s.roof = toHex(mix(s.roof, '#EEF2F6', 0.72));
+  }
+  const H = heightOf(b) + (s.roofType === 'civic' ? 62 : s.roofType === 'gable' || s.roofType === 'hip' ? Math.min(b.w, b.h) * 13 + 30 : b.kind === 'Construction' ? 120 : b.kind === 'School' ? 60 : 34);
   const pad = 14;
   const minX = -b.h * HALF_W - pad;
   const maxX = b.w * HALF_W + pad + 30;
@@ -580,7 +698,16 @@ export function buildingHull(b: BuildingInfo): [number, number][] {
 
 // ---------------------------------------------------------------- decor
 
-export function decorSprite(kind: string, seed: number, scale: number): Sprite {
+export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+
+const FOLIAGE: Record<Season, string[][]> = {
+  Spring: [['#3E6B3A', '#5B8A47', '#86AE5E'], ['#2F5E40', '#4C8255', '#77A86B'], ['#56702F', '#7A9440', '#A3B95C']],
+  Summer: [['#2F5A2E', '#467A3B', '#6E9A4E'], ['#28513A', '#3E7448', '#62985E'], ['#4A6428', '#698434', '#90AA4C']],
+  Autumn: [['#9A4A23', '#C8692C', '#E49A45'], ['#8E3B2A', '#B9563A', '#DD8A4E'], ['#9C7A22', '#C9A033', '#E6C25A']],
+  Winter: [['#6B5A4C', '#7E6B5B', '#EEF2F6'], ['#5E5046', '#726152', '#E8EEF3'], ['#6F6050', '#857261', '#F2F5F8']],
+};
+
+export function decorSprite(kind: string, seed: number, scale: number, season: Season = 'Spring'): Sprite {
   const W = 64;
   const Ht = 84;
   const day = makeCanvas(W * scale, Ht * scale);
@@ -604,11 +731,30 @@ export function decorSprite(kind: string, seed: number, scale: number): Sprite {
   switch (kind) {
     case 'TreeRound':
     case 'TreeBlossom': {
-      const base = kind === 'TreeBlossom' ? ['#C9748C', '#E79AB0', '#F6C3D2'] : [['#3E6B3A', '#5B8A47', '#86AE5E'], ['#2F5E40', '#4C8255', '#77A86B'], ['#56702F', '#7A9440', '#A3B95C']][Math.floor(r(1) * 3)];
+      const blossom = kind === 'TreeBlossom' && season === 'Spring';
+      const base = blossom ? ['#C9748C', '#E79AB0', '#F6C3D2'] : FOLIAGE[season][Math.floor(r(1) * 3)];
       const s = 0.85 + r(2) * 0.4;
       shadow(13 * s, 6 * s);
       g.fillStyle = '#5B4030';
       g.fillRect(-1.8, -14 * s, 3.6, 14 * s);
+      if (season === 'Winter') {
+        // Bare branches with a dusting of snow.
+        g.strokeStyle = '#5B4636';
+        g.lineWidth = 1.4;
+        for (let i = 0; i < 6; i++) {
+          const a = -Math.PI / 2 + (r(10 + i) - 0.5) * 1.8;
+          const len = (12 + r(20 + i) * 10) * s;
+          g.beginPath();
+          g.moveTo(0, -12 * s);
+          g.lineTo(Math.cos(a) * len, -12 * s + Math.sin(a) * len);
+          g.stroke();
+          g.fillStyle = 'rgba(245,248,252,0.9)';
+          g.beginPath();
+          g.arc(Math.cos(a) * len, -12 * s + Math.sin(a) * len, 1.8, 0, Math.PI * 2);
+          g.fill();
+        }
+        break;
+      }
       blob(0, -24 * s, 12 * s, base[0]);
       blob(-6 * s, -21 * s, 8 * s, base[0]);
       blob(5 * s, -27 * s, 9 * s, base[1]);
@@ -622,7 +768,7 @@ export function decorSprite(kind: string, seed: number, scale: number): Sprite {
       shadow(9 * s, 4.5 * s);
       g.fillStyle = '#4A3528';
       g.fillRect(-1.5, -8 * s, 3, 8 * s);
-      const cols = ['#24503D', '#2F6449', '#3E7A57'];
+      const cols = season === 'Autumn' ? ['#2B4E37', '#355E41', '#44704C'] : ['#24503D', '#2F6449', '#3E7A57'];
       for (let i = 0; i < 3; i++) {
         const y = -8 * s - i * 9 * s;
         const wdt = (12 - i * 3) * s;
@@ -633,6 +779,15 @@ export function decorSprite(kind: string, seed: number, scale: number): Sprite {
         g.lineTo(0, y - 16 * s);
         g.closePath();
         g.fill();
+        if (season === 'Winter') {
+          g.fillStyle = 'rgba(244,247,251,0.85)';
+          g.beginPath();
+          g.moveTo(-wdt * 0.5, y - 7 * s);
+          g.lineTo(wdt * 0.5, y - 7 * s);
+          g.lineTo(0, y - 16 * s);
+          g.closePath();
+          g.fill();
+        }
         g.fillStyle = 'rgba(0,0,0,0.15)';
         g.beginPath();
         g.moveTo(0, y);
@@ -645,9 +800,10 @@ export function decorSprite(kind: string, seed: number, scale: number): Sprite {
     }
     case 'Bush': {
       shadow(8, 4);
-      blob(-3, -5, 6, '#3F6E3B');
-      blob(3, -6, 6, '#557F45');
-      blob(0, -9, 5, '#6E9655');
+      const bc = season === 'Autumn' ? ['#7A5A2A', '#9A6E30', '#B98A3C'] : season === 'Winter' ? ['#5A6152', '#6E7564', '#EEF2F6'] : ['#3F6E3B', '#557F45', '#6E9655'];
+      blob(-3, -5, 6, bc[0]);
+      blob(3, -6, 6, bc[1]);
+      blob(0, -9, 5, bc[2]);
       if (r(3) < 0.5) for (let i = 0; i < 4; i++) blob(-4 + i * 3, -6 - (i % 2) * 3, 1.3, '#F1C6D3');
       break;
     }
@@ -720,6 +876,57 @@ export function decorSprite(kind: string, seed: number, scale: number): Sprite {
         g.fillRect(Math.cos(a) * 9 - 0.6, -20 + Math.sin(a) * -3 + Math.abs(Math.cos(a)) * 12, 1.2, 4);
       }
       blob(0, -21, 3, '#E5F3F8');
+      break;
+    }
+    case 'Bin': {
+      shadow(4, 2);
+      g.fillStyle = '#3F5D4E';
+      g.fillRect(-3, -9, 6, 9);
+      g.fillStyle = '#2F4A3D';
+      g.fillRect(1, -9, 2, 9);
+      g.fillStyle = '#56786A';
+      g.fillRect(-3.5, -10.5, 7, 2);
+      break;
+    }
+    case 'Mailbox': {
+      shadow(4, 2);
+      g.fillStyle = '#B5372E';
+      g.fillRect(-2.5, -13, 5, 13);
+      g.fillStyle = '#8E2A23';
+      g.fillRect(0.5, -13, 2, 13);
+      g.fillStyle = '#D9544A';
+      g.beginPath();
+      g.ellipse(0, -13, 2.6, 1.4, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#2A2522';
+      g.fillRect(-1.6, -10, 3.2, 0.8);
+      break;
+    }
+    case 'Planter': {
+      shadow(7, 3);
+      g.fillStyle = '#9C8B76';
+      g.beginPath();
+      g.moveTo(-7, -4);
+      g.lineTo(0, -7.5);
+      g.lineTo(7, -4);
+      g.lineTo(0, -0.5);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#7E6F5D';
+      g.fillRect(-7, -4, 7, 3);
+      const fc = season === 'Winter' ? ['#6E7564', '#EEF2F6'] : season === 'Autumn' ? ['#B9563A', '#E49A45'] : ['#E46A7E', '#F2C14E'];
+      for (let i = 0; i < 6; i++) blob(-4 + i * 1.6, -7 - (i % 2) * 1.5, 1.5, fc[i % 2]);
+      break;
+    }
+    case 'Hydrant': {
+      shadow(3, 1.5);
+      g.fillStyle = '#C8473D';
+      g.fillRect(-2, -8, 4, 8);
+      g.fillRect(-3.2, -6, 6.4, 1.6);
+      g.fillStyle = '#9E352D';
+      g.beginPath();
+      g.arc(0, -8, 2, Math.PI, 0);
+      g.fill();
       break;
     }
     case 'Flowers':

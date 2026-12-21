@@ -20,6 +20,12 @@ interface Edition {
   briefs: Article[];
   weather: string;
   notes: string[];
+  notices?: Article[];
+  weather_report?: string;
+  weekly?: Article | null;
+  profile?: Article | null;
+  retrospective?: Article | null;
+  rumour_mill?: Article[];
 }
 
 interface Index {
@@ -29,19 +35,64 @@ interface Index {
   category: string;
 }
 
-const KINDS = ['', 'BusinessOpened', 'BusinessClosed', 'Hired', 'Quit', 'Layoff', 'Fired', 'Romance', 'Breakup', 'MovedIn', 'Friendship', 'Rivalry', 'Argument', 'StoodUp', 'Helped', 'Evicted', 'Relocated', 'Arrival', 'Departure', 'Gathering', 'Weather', 'Milestone', 'Intervention', 'Birthday', 'Retired', 'WagesUnpaid'];
+const KINDS = ['', 'Birth', 'Death', 'Inheritance', 'Graduation', 'HomePurchase', 'Promotion', 'CareerChange', 'AmbitionAchieved', 'AmbitionFailed', 'Reconciled', 'ClubFounded', 'ConstructionStarted', 'ConstructionFinished', 'RumourConfirmed', 'RumourDisproved', 'BusinessOpened', 'BusinessClosed', 'Hired', 'Quit', 'Layoff', 'Fired', 'Romance', 'Breakup', 'MovedIn', 'Friendship', 'Rivalry', 'Argument', 'StoodUp', 'Helped', 'Evicted', 'Relocated', 'Arrival', 'Departure', 'Gathering', 'Weather', 'Milestone', 'Intervention', 'Birthday', 'Retired', 'WagesUnpaid'];
 
+/** Every claim cites recorded events; click a number to see the record behind it. */
 function Cite({ ids }: { ids: number[] }) {
+  const [open, setOpen] = useState<SimEvent | null>(null);
+  const { world } = useWorld();
   if (!ids.length) return <div className="cite">Based on the day's recorded statistics.</div>;
+  const show = (id: number) => {
+    if (open?.id === id) return setOpen(null);
+    get<SimEvent>(`/api/event/${id}`).then(setOpen).catch(() => setOpen(null));
+  };
   return (
     <div className="cite">
       Source: recorded event{ids.length > 1 ? 's' : ''}{' '}
       {ids.map((id, i) => (
         <span key={id}>
-          {i > 0 && ', '}#{id}
+          {i > 0 && ', '}
+          <button className="link" onClick={() => show(id)} aria-expanded={open?.id === id} title="Show the record">
+            #{id}
+          </button>
         </span>
       ))}
+      {open && (
+        <div className="record">
+          <div>
+            Day {open.day + 1}, event #{open.id}: {open.text}
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 2 }}>
+            {open.actors.slice(0, 5).map((a) => (
+              <button key={a} className="link" onClick={() => go('residents', a)}>
+                {world?.citizens[a]?.name ?? `#${a}`}
+              </button>
+            ))}
+            {open.building != null && (
+              <button className="link" onClick={() => go('world', `b${open.building}`)}>
+                Show the place
+              </button>
+            )}
+            <button className="link" onClick={() => go('society', `spread-e${open.id}`)}>
+              How the news spread
+            </button>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Story({ a, cat }: { a: Article; cat?: string }) {
+  return (
+    <article className="story">
+      <div className="cat">{cat ?? a.category}</div>
+      <h3>{a.headline}</h3>
+      {a.body.split('\n\n').map((p, i) => (
+        <p key={i}>{p}</p>
+      ))}
+      <Cite ids={a.event_ids} />
+    </article>
   );
 }
 
@@ -90,6 +141,11 @@ export default function ChronicleView({ arg }: { arg?: string }) {
             <span>{world?.town ?? ''}'s evening paper, written only from what actually happened</span>
             {ed && <span>No. {ed.number}, {ed.date}</span>}
             {ed && <span>Weather at press time: {ed.weather}</span>}
+            {ed && (
+              <a href={`/api/chronicle/${ed.day}/html`} download={`sentinel-day-${ed.day + 1}.html`}>
+                Save this edition as a web page
+              </a>
+            )}
           </div>
         </div>
         <div className="tabs" role="tablist" style={{ fontFamily: 'var(--font-ui)' }}>
@@ -110,13 +166,39 @@ export default function ChronicleView({ arg }: { arg?: string }) {
                 </article>
                 <div className="columns">
                   {ed.articles.map((a, i) => (
-                    <article className="story" key={i}>
-                      <div className="cat">{a.category}</div>
-                      <h3>{a.headline}</h3>
-                      <p>{a.body}</p>
-                      <Cite ids={a.event_ids} />
-                    </article>
+                    <Story a={a} key={i} />
                   ))}
+                  {ed.profile && <Story a={ed.profile} cat="Profile of the week" />}
+                  {ed.weekly && <Story a={ed.weekly} cat="The week in business" />}
+                  {ed.rumour_mill && ed.rumour_mill.length > 0 && (
+                    <article className="story">
+                      <div className="cat">The rumour mill</div>
+                      <h3>Gossip, checked</h3>
+                      {ed.rumour_mill.map((r, i) => (
+                        <div key={i} style={{ marginBottom: 8 }}>
+                          <p style={{ marginBottom: 2 }}>
+                            <b>{r.headline}.</b> {r.body}
+                          </p>
+                          <Cite ids={r.event_ids} />
+                        </div>
+                      ))}
+                    </article>
+                  )}
+                  {ed.notices && ed.notices.length > 0 && (
+                    <article className="story notices">
+                      <div className="cat">Notices</div>
+                      <h3>Births, deaths and comings and goings</h3>
+                      {ed.notices.map((n, i) => (
+                        <div key={i} style={{ marginBottom: 8 }}>
+                          <p style={{ marginBottom: 2 }}>
+                            <b>{n.headline}.</b> {n.body}
+                          </p>
+                          <Cite ids={n.event_ids} />
+                        </div>
+                      ))}
+                    </article>
+                  )}
+                  {ed.retrospective && <Story a={ed.retrospective} cat="A year ago today" />}
                   {ed.briefs.length > 0 && (
                     <article className="story">
                       <div className="cat">Around town</div>
@@ -127,6 +209,12 @@ export default function ChronicleView({ arg }: { arg?: string }) {
                         </p>
                       ))}
                     </article>
+                  )}
+                  {ed.weather_report && (
+                    <aside className="notes story">
+                      <b>Weather</b>
+                      <p style={{ margin: '6px 0 0' }}>{ed.weather_report}</p>
+                    </aside>
                   )}
                   {ed.notes.length > 0 && (
                     <aside className="notes story">

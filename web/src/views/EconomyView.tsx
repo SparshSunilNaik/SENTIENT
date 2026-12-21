@@ -43,6 +43,7 @@ interface Biz {
   quality: number;
   distress: number;
   profit7: number;
+  explain?: string[];
   public: boolean;
 }
 
@@ -76,7 +77,7 @@ export default function EconomyView() {
   const hist = e.history.length ? e.history : e.stats;
   const last = hist[hist.length - 1];
   const labels = hist.map((s) => `Day ${s.day + 1}`);
-  const working = last ? last.population - last.retired : 0;
+  const working = last ? last.employed + last.unemployed : 0;
   const biz = e.businesses.filter((b) => !b.public && (showClosed || b.status === 'Open')).sort((a, b) => (a.status === b.status ? b.profit7 - a.profit7 : a.status === 'Open' ? -1 : 1));
   const closed = e.businesses.filter((b) => b.status !== 'Open').length;
   return (
@@ -87,7 +88,7 @@ export default function EconomyView() {
       </p>
       {last ? (
         <div className="kpis">
-          <div className="kpi"><div className="v">{working ? Math.round((last.employed / working) * 100) : 0}%</div><div className="l">of working-age residents employed</div></div>
+          <div className="kpi"><div className="v">{working ? Math.round((last.employed / working) * 100) : 0}%</div><div className="l">of adults looking for work are employed</div></div>
           <div className="kpi"><div className="v">{money(last.avg_wage)}/hr</div><div className="l">average wage</div></div>
           <div className="kpi"><div className="v">{money(last.median_wealth)}</div><div className="l">median savings</div></div>
           <div className="kpi"><div className="v">{money(last.avg_rent)}</div><div className="l">average rent per day</div></div>
@@ -152,7 +153,7 @@ export default function EconomyView() {
             </thead>
             <tbody>
               {biz.map((b) => (
-                <tr key={b.id} className="click" onClick={() => go('world', `b${b.building}`)}>
+                <tr key={b.id} className="click" onClick={() => go('world', `b${b.building}`)} title={b.explain?.join(' ')}>
                   <td>{b.name}</td>
                   <td className="muted">{b.kind}</td>
                   <td>{b.owner ? b.owner.name : <span className="faint">Outside investors</span>}</td>

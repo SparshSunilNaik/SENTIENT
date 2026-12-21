@@ -4,6 +4,10 @@ import BuildingInspector from '../components/BuildingInspector';
 import CitizenInspector from '../components/CitizenInspector';
 import { live, useFrame } from '../live';
 import { CityRenderer, type Quality, type Selection } from '../render/renderer';
+import { Director, type Shot } from '../render/director';
+import SpectatorOverlay from '../components/Spectator';
+import Happening from '../components/Happening';
+import { sound } from '../audio';
 import { go } from '../route';
 import { citizenName, useWorld } from '../worldData';
 
@@ -17,7 +21,15 @@ function loadQuality(): Quality {
   return 'high';
 }
 
-export default function WorldView({ arg, cinematic }: { arg?: string; cinematic: boolean }) {
+function loadSpec() {
+  try {
+    return JSON.parse(localStorage.getItem('sentient.spectator') ?? 'null') ?? { captions: true };
+  } catch {
+    return { captions: true };
+  }
+}
+
+export default function WorldView({ arg, cinematic, spectate, onSpectate }: { arg?: string; cinematic: boolean; spectate: boolean; onSpectate: (on: boolean) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<CityRenderer | null>(null);
   const { world } = useWorld();
@@ -29,6 +41,9 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
   const [quality, setQuality] = useState<Quality>(loadQuality);
   const [perf, setPerf] = useState(false);
   const [perfText, setPerfText] = useState('');
+  const directorRef = useRef<Director | null>(null);
+  const [shot, setShot] = useState<Shot | null>(null);
+  const specPrefs = loadSpec();
 
   useEffect(() => {
     const c = canvasRef.current;
@@ -126,6 +141,75 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
     return () => clearInterval(t);
   }, [perf]);
 
+  // Spectator mode: fullscreen, interface hidden, the director chooses scenes.
+  useEffect(() => {
+    const r = rendererRef.current;
+    if (!r) return;
+    document.body.classList.toggle('spectating', spectate);
+    if (spectate) {
+      r.selection = null;
+      setSel(null);
+      const d = new Director(r, live);
+      d.onShot = setShot;
+      directorRef.current = d;
+      d.start();
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      const key = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') onSpectate(false);
+        if (e.key === 'n' || e.key === 'N') d.skip();
+      };
+      const fs = () => {
+        if (!document.fullscreenElement) onSpectate(false);
+      };
+      window.addEventListener('keydown', key);
+      document.addEventListener('fullscreenchange', fs);
+      return () => {
+        d.stop();
+        directorRef.current = null;
+        setShot(null);
+        window.removeEventListener('keydown', key);
+        document.removeEventListener('fullscreenchange', fs);
+        document.body.classList.remove('spectating');
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      };
+    }
+  }, [spectate, onSpectate]);
+
+  // The soundscape follows the town.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const f = live.frame;
+      if (!f) return;
+      const out = f.c.filter((c) => !(c[4] & 2) && !(c[4] & 8)).length;
+      sound.update({ daylight: f.daylight, weather: f.weather.kind, intensity: f.weather.intensity, season: f.clock.season, activity: Math.min(1, out / Math.max(10, f.pop * 0.4)), paused: f.paused });
+    }, 800);
+    const unsub = live.onEvent((e) => {
+      if (e.importance >= 55) sound.chime();
+    });
+    return () => {
+      clearInterval(t);
+      unsub();
+    };
+  }, []);
+
+  const showEvent = (e: SimEvent) => {
+    const r = rendererRef.current;
+    if (!r || !world) return;
+    const b = e.building != null ? world.buildings[e.building] : null;
+    if (b) {
+      r.follow = null;
+      r.selection = { kind: 'building', id: b.id };
+      setSel(r.selection);
+      r.centerOnTile(b.x + b.w / 2, b.y + b.h / 2, 1.7, 0.2);
+    } else if (e.actors.length) {
+      const id = e.actors[0];
+      r.selection = { kind: 'citizen', id };
+      setSel(r.selection);
+      r.follow = id;
+      setFollowing(id);
+    }
+  };
+
   const close = () => {
     const r = rendererRef.current;
     if (r) {
@@ -183,6 +267,8 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
         </div>
       )}
       {perf && <div className="perf">{perfText || 'Measuring…'}</div>}
+      {!cinematic && !spectate && <Happening onShow={showEvent} />}
+      {spectate && <SpectatorOverlay shot={shot} captions={specPrefs.captions !== false} town={world?.town ?? ''} onExit={() => onSpectate(false)} onNext={() => directorRef.current?.skip()} />}
       {rendererRef.current && !rendererRef.current.selfCheck.ok && (
         <div className="toasts">
           <div className="toast">The browser is not drawing canvases correctly ({rendererRef.current.selfCheck.detail}). Start SENTIENT with run-sentient.cmd, which opens a window with graphics acceleration turned off.</div>
@@ -227,6 +313,9 @@ export default function WorldView({ arg, cinematic }: { arg?: string; cinematic:
         </div>
       )}
       <div className="map-tools">
+        <button className="tool" onClick={() => onSpectate(true)} title="Fullscreen spectator mode with an automatic camera">
+          Spectate
+        </button>
         <button className="tool" onClick={() => rendererRef.current?.home()} title="Show the whole town (Home)">
           Whole town
         </button>

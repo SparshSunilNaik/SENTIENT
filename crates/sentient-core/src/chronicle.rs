@@ -292,7 +292,7 @@ pub fn build_edition(w: &World, day: u64) -> Edition {
     }
     let mut notes = Vec::new();
     if let Some(s) = &stats {
-        let rate = if s.population > 0 { s.employed as f32 * 100.0 / (s.population - s.retired).max(1) as f32 } else { 0.0 };
+        let rate = s.employed as f32 * 100.0 / (s.employed + s.unemployed).max(1) as f32;
         notes.push(format!("Population {} in {} households", s.population, s.households));
         notes.push(format!("{:.0}% employment, {} unemployed, {} retired", rate, s.unemployed, s.retired));
         notes.push(format!("Average wage {}/hr, average rent {}/day", fmt_money(s.avg_wage), fmt_money(s.avg_rent)));

@@ -142,6 +142,15 @@ export default function LabView() {
       </div>
 
       <Experiment busy={busy} />
+      <Scenarios
+        busy={busy}
+        onCreate={(id, name) =>
+          act(
+            () => post(`/api/scenarios/${id}`, { name }),
+            (r) => `Created ${r.worlds.join(' and ')} and opened ${r.opened}.`,
+          ).then(reloadWorld)
+        }
+      />
 
       <div className="grid2" style={{ marginTop: 16 }}>
         <section className="surface">
@@ -234,7 +243,7 @@ export default function LabView() {
             </dl>
           )}
           <p className="faint" style={{ fontSize: 12.5 }}>
-            Shortcuts in the town view: Space pauses, 1 to 6 set speed, H hides the interface, F follows the selected resident, P shows frame rate, arrow keys pan.
+            Shortcuts in the town view: Space pauses, 1 to 6 set speed, V starts spectator mode, H hides the interface, F follows the selected resident, P shows frame rate, arrow keys pan.
           </p>
         </section>
       </div>
@@ -287,6 +296,7 @@ function TraitShift({ disabled, onApply }: { disabled: boolean; onApply: (t: str
 }
 
 function GodTools({ world, mode, busy, intervene }: { world: ReturnType<typeof useWorld>['world']; mode: Mode; busy: boolean; intervene: (iv: object) => void }) {
+  const [shock, setShock] = useState(0.2);
   const god = mode === 'God';
   const [count, setCount] = useState(3);
   const [who, setWho] = useState(0);
@@ -366,7 +376,58 @@ function GodTools({ world, mode, busy, intervene }: { world: ReturnType<typeof u
           <button className="btn danger" disabled={!god || busy || biz === ''} onClick={() => intervene({ type: 'shut_down_business', business: biz })}>Close it</button>
         </div>
       </div>
+      <div className="field">
+        <label htmlFor="shock">Employment shock: close the largest employers</label>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input id="shock" type="range" min={0.05} max={0.5} step={0.05} value={shock} onChange={(e) => setShock(Number(e.target.value))} />
+          <span className="num" style={{ width: 40 }}>{Math.round(shock * 100)}%</span>
+          <button className="btn danger" disabled={!god || busy} onClick={() => intervene({ type: 'employment_shock', share: shock })}>Apply shock</button>
+        </div>
+      </div>
     </div>
+  );
+}
+
+interface ScenarioInfo {
+  id: string;
+  title: string;
+  seed: number;
+  population: number;
+  summary: string;
+  watch_for: string;
+}
+
+function Scenarios({ busy, onCreate }: { busy: boolean; onCreate: (id: string, name: string) => void }) {
+  const [list, setList] = useState<ScenarioInfo[]>([]);
+  useEffect(() => {
+    get<ScenarioInfo[]>('/api/scenarios').then(setList).catch(() => {});
+  }, []);
+  return (
+    <section className="surface" style={{ marginTop: 16 }}>
+      <h2>Scenario library</h2>
+      <p className="muted" style={{ marginTop: -4 }}>
+        Each scenario sets up starting conditions with a fixed seed, so it is reproducible; what happens next is up to the residents. Creating one opens it as a new world and leaves your current town untouched.
+      </p>
+      <div className="grid2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+        {list.map((sc) => (
+          <div key={sc.id} className="decision" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <b>{sc.title}</b>
+            <div style={{ fontSize: 13 }}>{sc.summary}</div>
+            <div className="faint" style={{ fontSize: 12.5 }}>Watch for: {sc.watch_for}</div>
+            <div className="faint" style={{ fontSize: 12 }}>
+              {sc.population} residents, seed {sc.seed}
+              {sc.id === 'generational' ? '. Takes a little while to prepare: four years are simulated first.' : ''}
+              {sc.id === 'butterfly' ? '. Creates two worlds to compare.' : ''}
+            </div>
+            <div style={{ marginTop: 'auto' }}>
+              <button className="btn" disabled={busy} onClick={() => onCreate(sc.id, sc.id)}>
+                Create and open
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

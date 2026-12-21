@@ -22,6 +22,8 @@ export interface BuildingInfo {
   business: number | null;
   open: boolean | null;
   blocked: boolean;
+  district?: string;
+  construction?: { target: string; name: string; started: number; finish: number; reason: string } | null;
 }
 
 export interface CitizenInfo {
@@ -44,6 +46,7 @@ export interface WorldStatic {
   decor: [number, number, string][];
   buildings: BuildingInfo[];
   citizens: CitizenInfo[];
+  districts?: { name: string; x: number; y: number; buildings: number }[];
 }
 
 export interface Clock {
@@ -111,10 +114,14 @@ export const FLAG_TRAVEL = 1;
 export const FLAG_HIDDEN = 2;
 export const FLAG_TALKING = 4;
 export const FLAG_ASLEEP = 8;
+export const FLAG_CHILD = 16;
+export const FLAG_TEEN = 32;
+export const FLAG_ELDER = 64;
 
 export const ACTIVITY_LABELS = [
   'Idle', 'Sleeping', 'Eating at home', 'Eating out', 'Buying groceries', 'Working',
   'Socialising', 'Visiting a friend', 'Enjoying leisure', 'Relaxing at home', 'Looking for work', 'Meeting a friend',
+  'At school', 'At a club meeting', 'Studying', 'Trying to make amends', 'Playing',
 ];
 
 export const SPEED_LABELS = ['1×', '4×', '15×', '60×', '240×', '1200×'];

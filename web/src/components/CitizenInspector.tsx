@@ -32,13 +32,75 @@ export interface CitizenDetail {
   relations: { id: number; name: string; label: string; familiarity: number; affinity: number; trust: number; romance: number; interactions: number; arguments: number; active: boolean }[];
   relationCount: number;
   memories: { day: number; kind: string; summary: string; valence: number; salience: number; strength: number; participants: { id: number; name: string }[]; place: string | null; event: number | null; recalls: number }[];
-  decisions: { time: string; chosen: string; target: string | null; constraints: string[]; candidates: { action: string; target: string | null; score: number; partner: string | null; factors: [string, number][] }[] }[];
+  decisions: { time: string; chosen: string; target: string | null; summary?: string; constraints: string[]; candidates: { action: string; target: string | null; score: number; partner: string | null; factors: [string, number][] }[] }[];
   timeline: { id: number; day: number; text: string; importance: number; label: string }[];
   biography: string[];
   topOfMind: string[];
   daysUnemployed: number;
   arrivedDay: number;
+  status?: string;
+  stage?: string;
+  bornDay?: number | null;
+  diedDay?: number | null;
+  values?: Record<string, number>;
+  interests?: string[];
+  ambitions?: Ambition[];
+  beliefs?: Belief[];
+  family?: Record<string, PersonRef[] | PersonRef | null>;
+  education?: { level: number; schoolDays: number; graduated: number | null };
+  jobHistory?: { business: number; name: string; title: string; from: number; to: number | null; ended: string }[];
+  homeHistory?: { building: number; name: string; from: number; to: number | null }[];
+  clubs?: { id: number; name: string; members: number; venue: string }[];
+  owner?: boolean;
+  budget?: { income: number; peak: number };
 }
+
+export interface PersonRef {
+  id: number;
+  name: string;
+  age: number;
+  status: string;
+}
+
+export interface Ambition {
+  kind: string;
+  label: string;
+  status: string;
+  progress: number;
+  started: number;
+  deadline: number;
+  ended: number | null;
+  reason: string;
+  outcome: string;
+  target: string | null;
+  targetAmount: number;
+}
+
+export interface Belief {
+  key: string;
+  kind: string;
+  event: number | null;
+  text: string;
+  source: string;
+  from: number | null;
+  confidence: number;
+  status: string;
+  rumour: boolean;
+  confirmed: boolean | null;
+  day: number;
+  hops: number;
+}
+
+interface LifeStory {
+  id: number;
+  name: string;
+  status: string;
+  age: number;
+  chapters: { title: string; paragraphs: string[]; events: number[] }[];
+  timeline: { id: number; day: number; text: string; importance: number; label: string }[];
+}
+
+const VALUE_LABELS: Record<string, string> = { family: 'Family', wealth: 'Wealth', status: 'Status', community: 'Community', security: 'Security', adventure: 'Adventure' };
 
 export const REL_COLOR: Record<string, string> = {
   'Close friend': 'var(--moss)',
@@ -103,10 +165,11 @@ export default function CitizenInspector({ id, onFollow, onLocate, wide = false 
           <div className="name">{c.name}</div>
           <div className="role">
             {c.age}, {c.occupation}
+            {c.stage && c.stage !== 'Adult' ? <span className="faint"> ({c.stage.toLowerCase()})</span> : null}
           </div>
           <div className="faint" style={{ fontSize: 12.5 }}>
             {c.describe}
-            {!c.active && ', has left town'}
+            {c.status === 'Deceased' ? ', has died' : !c.active && ', has left town'}
           </div>
         </div>
       </div>
@@ -139,7 +202,7 @@ export default function CitizenInspector({ id, onFollow, onLocate, wide = false 
       {tab === 'now' && <NowTab c={c} onLocate={onLocate} />}
       {tab === 'mind' && <MindTab c={c} />}
       {tab === 'people' && <PeopleTab c={c} />}
-      {tab === 'life' && <LifeTab c={c} />}
+      {tab === 'life' && <LifeTab c={c} wide={wide} />}
       <p className="faint" style={{ fontSize: 12, marginTop: 16 }}>
         Mood: {moodWord}. Everything shown here is read directly from the simulation.
       </p>
@@ -197,7 +260,7 @@ function NowTab({ c, onLocate }: { c: CitizenDetail; onLocate?: (b: number) => v
         <dt>Home</dt>
         <dd>
           {c.household.homeName ?? 'No fixed address'}
-          {c.household.home != null && <span className="muted">, rent {c.household.rentLabel}</span>}
+          {c.household.home != null && (c.owner ? <span className="muted">, owned outright</span> : <span className="muted">, rent {c.household.rentLabel}</span>)}
         </dd>
         <dt>Household</dt>
         <dd>{c.household.members.length ? c.household.members.map((m) => m.name).join(', ') : 'Lives alone'}</dd>
@@ -256,7 +319,84 @@ function FragmentRow({ label, value, color }: { label: string; value: number; co
   );
 }
 
+const AMB_CLASS: Record<string, string> = { Achieved: 'good', Failed: 'bad', Abandoned: '', Active: 'info' };
+
+function Ambitions({ list }: { list: Ambition[] }) {
+  if (!list.length) return <p className="muted">No long-term plans yet.</p>;
+  return (
+    <ul className="list">
+      {list.map((a, i) => (
+        <li key={i}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <b>
+              {a.label}
+              {a.target ? ` with ${a.target}` : ''}
+              {a.targetAmount > 0 ? `, ${money(a.targetAmount)}` : ''}
+            </b>
+            <span className={`pill ${AMB_CLASS[a.status] ?? ''}`}>{a.status === 'Active' ? `${Math.round(a.progress * 100)}%` : a.status}</span>
+          </div>
+          {a.status === 'Active' && <Meter value={a.progress * 100} max={100} color="var(--lamp)" />}
+          <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>
+            {a.status === 'Active' ? `Since day ${a.started + 1}. Why: ${a.reason}` : a.outcome || a.reason}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const BELIEF_CLASS: Record<string, string> = { 'Recorded event': 'info', 'Rumour, confirmed': 'good', 'Rumour, proved wrong': 'bad', 'Rumour, unconfirmed': 'warn' };
+
+export function Beliefs({ list, first }: { list: Belief[]; first: string }) {
+  if (!list.length) return <p className="muted">{first} hasn't picked up any news or gossip lately.</p>;
+  return (
+    <ul className="list">
+      {list.slice(0, 12).map((b) => (
+        <li key={b.key + b.day}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
+            <span>{b.text}</span>
+            <span className={`pill ${BELIEF_CLASS[b.status] ?? ''}`} style={{ whiteSpace: 'nowrap' }}>
+              {b.status}
+            </span>
+          </div>
+          <div className="faint" style={{ fontSize: 12 }}>
+            Day {b.day + 1}.{' '}
+            {b.from != null ? (
+              <>
+                Heard it from{' '}
+                <button className="link" onClick={() => go('residents', b.from!)}>
+                  {b.source.replace('Heard it from ', '')}
+                </button>
+              </>
+            ) : (
+              b.source
+            )}
+            {b.hops > 0 ? `, ${b.hops} ${b.hops === 1 ? 'person' : 'people'} removed from the source` : ''}. {b.rumour ? `Believes it ${Math.round(b.confidence * 100)}%.` : ''}
+            {b.event != null && (
+              <>
+                {' '}
+                <button className="link" onClick={() => go('society', `spread-e${b.event}`)}>
+                  How it spread
+                </button>
+              </>
+            )}
+            {b.event == null && b.rumour && (
+              <>
+                {' '}
+                <button className="link" onClick={() => go('society', `spread-k${b.key}`)}>
+                  How it spread
+                </button>
+              </>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function MindTab({ c }: { c: CitizenDetail }) {
+  const values = c.values ? Object.entries(c.values).sort((a, b) => b[1] - a[1]) : [];
   return (
     <div>
       <h3 style={{ marginTop: 0 }}>Why they chose what they're doing</h3>
@@ -272,17 +412,21 @@ function MindTab({ c }: { c: CitizenDetail }) {
               {d.time.split(',')[0]}
             </span>
           </div>
-          {d.candidates.map((k, j) => (
-            <div className={`cand ${j === 0 ? 'chosen' : ''}`} key={j}>
-              <span>
-                {k.action}
-                {k.target ? <span className="faint"> at {k.target}</span> : null}
-                {k.partner ? <span className="faint"> with {k.partner}</span> : null}
-              </span>
-              <span className="num" style={{ textAlign: 'right' }}>
-                {k.score.toFixed(2)}
-              </span>
-              {(j === 0 || i === 0) && (
+          {d.summary && <p style={{ margin: '0 0 6px', fontSize: 13.5 }}>{d.summary}</p>}
+          <details open={i === 0}>
+            <summary className="faint" style={{ fontSize: 12, cursor: 'pointer' }}>
+              The options they weighed
+            </summary>
+            {d.candidates.map((k, j) => (
+              <div className={`cand ${j === 0 ? 'chosen' : ''}`} key={j}>
+                <span>
+                  {k.action}
+                  {k.target ? <span className="faint"> at {k.target}</span> : null}
+                  {k.partner ? <span className="faint"> with {k.partner}</span> : null}
+                </span>
+                <span className="num" style={{ textAlign: 'right' }}>
+                  {k.score.toFixed(2)}
+                </span>
                 <div className="factors">
                   {k.factors.map(([n, v]) => (
                     <span key={n} className={`factor ${v > 0 ? 'pos' : 'neg'}`}>
@@ -291,12 +435,34 @@ function MindTab({ c }: { c: CitizenDetail }) {
                     </span>
                   ))}
                 </div>
-              )}
-            </div>
-          ))}
+              </div>
+            ))}
+          </details>
           {d.constraints.length > 0 && <div className="faint" style={{ fontSize: 12, marginTop: 4 }}>Constraints: {d.constraints.join('; ')}</div>}
         </div>
       ))}
+      <h3>Plans and ambitions</h3>
+      <Ambitions list={c.ambitions ?? []} />
+      {values.length > 0 && (
+        <>
+          <h3>What matters to them</h3>
+          <div className="bars">
+            {values.map(([k, v]) => (
+              <FragmentRow key={k} label={VALUE_LABELS[k] ?? k} value={v * 100} color="var(--lamp)" />
+            ))}
+          </div>
+          {c.interests && c.interests.length > 0 && (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Interests: {c.interests.join(', ').toLowerCase()}.
+            </p>
+          )}
+        </>
+      )}
+      <h3>What they know</h3>
+      <p className="faint" style={{ fontSize: 12, marginTop: -4 }}>
+        News they saw or heard, and gossip. Rumours may be wrong; the label shows whether events have since proved them right.
+      </p>
+      <Beliefs list={c.beliefs ?? []} first={c.first} />
       <h3>Memories</h3>
       <p className="faint" style={{ fontSize: 12, marginTop: -4 }}>
         Memories fade unless they were emotional or keep being recalled. Brighter dots are stronger.
@@ -318,9 +484,59 @@ function MindTab({ c }: { c: CitizenDetail }) {
   );
 }
 
+function Chips({ label, people }: { label: string; people: PersonRef[] }) {
+  if (!people.length) return null;
+  return (
+    <div className="tree-row">
+      <span className="faint">{label}</span>
+      {people.map((p) => (
+        <button key={p.id} className={`person-chip ${p.status !== 'Active' ? 'gone' : ''}`} onClick={() => go('residents', p.id)} title={p.status === 'Deceased' ? 'Died' : p.status === 'Departed' ? 'Moved away' : `${p.age} years old`}>
+          {p.name}
+          <span className="faint"> {p.status === 'Deceased' ? '†' : p.age}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FamilyTree({ c }: { c: CitizenDetail }) {
+  const f = c.family;
+  if (!f) return null;
+  const arr = (k: string) => (Array.isArray(f[k]) ? (f[k] as PersonRef[]) : []);
+  const partner = f.partner && !Array.isArray(f.partner) ? [f.partner as PersonRef] : [];
+  const any = ['grandparents', 'parents', 'siblings', 'children', 'grandchildren', 'otherFamily'].some((k) => arr(k).length) || partner.length;
+  if (!any) return <p className="muted">No family in town.</p>;
+  return (
+    <div className="tree">
+      <Chips label="Grandparents" people={arr('grandparents')} />
+      <Chips label="Parents" people={arr('parents')} />
+      <Chips label="Partner" people={partner} />
+      <Chips label="Brothers and sisters" people={arr('siblings')} />
+      <Chips label="Children" people={arr('children')} />
+      <Chips label="Grandchildren" people={arr('grandchildren')} />
+      <Chips label="Other family" people={arr('otherFamily')} />
+    </div>
+  );
+}
+
 function PeopleTab({ c }: { c: CitizenDetail }) {
   return (
     <div>
+      <h3 style={{ marginTop: 0 }}>Family</h3>
+      <FamilyTree c={c} />
+      {c.clubs && c.clubs.length > 0 && (
+        <>
+          <h3>Clubs</h3>
+          <ul className="list">
+            {c.clubs.map((k) => (
+              <li key={k.id}>
+                {k.name} <span className="faint">({k.members} members, meets at {k.venue})</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Everyone they know</h3>
       <p className="faint" style={{ fontSize: 12.5, marginTop: 0 }}>
         Knows {c.relationCount} people. Showing the strongest ties.
       </p>
@@ -391,21 +607,82 @@ function Ask({ c }: { c: CitizenDetail }) {
   );
 }
 
-function LifeTab({ c }: { c: CitizenDetail }) {
+export function useLifeStory(id: number) {
+  const [story, setStory] = useState<LifeStory | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    get<LifeStory>(`/api/citizen/${id}/life`)
+      .then((s) => alive && setStory(s))
+      .catch((e) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  return { story, error };
+}
+
+function LifeTab({ c, wide }: { c: CitizenDetail; wide: boolean }) {
+  const { story, error } = useLifeStory(c.id);
   return (
     <div>
-      <Ask c={c} />
-      {c.biography.map((p, i) => (
-        <p key={i} style={{ fontFamily: 'var(--font-paper)', lineHeight: 1.6, margin: '0 0 10px' }}>
-          {p}
-        </p>
-      ))}
+      {c.active && <Ask c={c} />}
+      {error && <div className="error">{error}</div>}
+      {!story && !error && <p className="muted">Gathering their story from the records…</p>}
+      {story &&
+        (wide ? story.chapters : story.chapters.slice(0, 3)).map((ch) => (
+          <div className="chapter" key={ch.title}>
+            <h3>{ch.title}</h3>
+            {ch.paragraphs.map((p, i) => (
+              <p key={i}>{p}</p>
+            ))}
+          </div>
+        ))}
+      {story && !wide && story.chapters.length > 3 && (
+        <button className="btn" onClick={() => go('residents', c.id)}>
+          Read the whole story
+        </button>
+      )}
+      {wide && (c.jobHistory?.length || c.homeHistory?.length) ? (
+        <div className="grid2" style={{ marginTop: 12 }}>
+          {c.jobHistory && c.jobHistory.length > 0 && (
+            <div>
+              <h3>Jobs</h3>
+              <ul className="list">
+                {c.jobHistory.map((j, i) => (
+                  <li key={i}>
+                    {j.title} at {j.name}
+                    <div className="faint" style={{ fontSize: 12 }}>
+                      Day {j.from + 1} to {j.to != null ? `day ${j.to + 1}${j.ended ? `, ${j.ended}` : ''}` : 'now'}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {c.homeHistory && c.homeHistory.length > 0 && (
+            <div>
+              <h3>Homes</h3>
+              <ul className="list">
+                {c.homeHistory.map((h, i) => (
+                  <li key={i}>
+                    {h.name}
+                    <div className="faint" style={{ fontSize: 12 }}>
+                      Day {h.from + 1} to {h.to != null ? `day ${h.to + 1}` : 'now'}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      ) : null}
       <h3>Timeline</h3>
-      {c.timeline.length === 0 ? (
+      {(story?.timeline ?? c.timeline).length === 0 ? (
         <p className="muted">Nothing notable has happened to them yet.</p>
       ) : (
         <ul className="timeline">
-          {c.timeline.map((e) => (
+          {(story ? [...story.timeline].reverse() : c.timeline).slice(0, wide ? 80 : 12).map((e) => (
             <li key={e.id} className={e.importance >= 45 ? 'big' : ''}>
               <div className="faint" style={{ fontSize: 12 }}>
                 Day {e.day + 1}, {e.label}

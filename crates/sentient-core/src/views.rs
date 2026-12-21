@@ -270,6 +270,109 @@ pub fn building_detail(w: &World, id: BuildingId) -> Option<Value> {
     Some(v)
 }
 
+/// Why a business is doing well or badly, in plain sentences computed from its books.
+pub fn business_explain(w: &World, b: &Business) -> Vec<String> {
+    let mut out = Vec::new();
+    if b.kind.is_public() {
+        out.push("A public service paid for by the town treasury; it does not need to make a profit.".into());
+        return out;
+    }
+    if b.status != BizStatus::Open {
+        if let Some(d) = b.closed_day {
+            out.push(format!("Closed on day {}.", d + 1));
+        }
+        return out;
+    }
+    let h: Vec<&DayLedger> = b.history.iter().rev().take(14).collect();
+    if h.len() < 3 {
+        out.push("Too new to judge: fewer than three days of trading on record.".into());
+        return out;
+    }
+    let (recent, earlier) = h.split_at(h.len().min(7));
+    let avg = |xs: &[&DayLedger], f: &dyn Fn(&DayLedger) -> i64| {
+        if xs.is_empty() {
+            0.0
+        } else {
+            xs.iter().map(|d| f(d)).sum::<i64>() as f64 / xs.len() as f64
+        }
+    };
+    let profit = avg(recent, &|d| d.revenue - d.wages - d.supplies);
+    let cust_now = avg(recent, &|d| d.customers as i64);
+    let cust_before = avg(earlier, &|d| d.customers as i64);
+    let visitors = avg(recent, &|d| d.visitors as i64);
+    let units = avg(recent, &|d| d.units as i64).max(1.0);
+    let wages = avg(recent, &|d| d.wages);
+    let revenue = avg(recent, &|d| d.revenue).max(1.0);
+    out.push(if profit > 0.0 {
+        format!("Making about {} a day over the last week.", fmt_money(profit as Money))
+    } else {
+        format!("Losing about {} a day over the last week.", fmt_money((-profit) as Money))
+    });
+    if !earlier.is_empty() && cust_before > 0.0 {
+        let ch = (cust_now - cust_before) / cust_before;
+        if ch > 0.15 {
+            out.push(format!("Busier than the week before: {:.0} local customers a day, up {:.0}%.", cust_now, ch * 100.0));
+        } else if ch < -0.15 {
+            out.push(format!("Quieter than the week before: {:.0} local customers a day, down {:.0}%.", cust_now, -ch * 100.0));
+        }
+    }
+    if visitors / units > 0.4 {
+        out.push(format!("Depends on outside trade: {:.0}% of sales go to visitors.", visitors / units * 100.0));
+    }
+    if wages / revenue > 0.7 {
+        out.push(format!("Wages take {:.0}% of takings.", wages / revenue * 100.0));
+    }
+    let rivals: Vec<&Business> = w.businesses.iter().filter(|o| o.id != b.id && o.kind == b.kind && o.status == BizStatus::Open).collect();
+    if !rivals.is_empty() {
+        let their: f64 = rivals.iter().map(|o| o.history.iter().rev().take(7).map(|d| d.customers as f64).sum::<f64>() / 7.0).sum::<f64>()
+            / rivals.len() as f64;
+        out.push(format!(
+            "Competes with {} other {}{}{}.",
+            rivals.len(),
+            b.kind.label().to_lowercase(),
+            if rivals.len() == 1 { "" } else { "s" },
+            if their > cust_now * 1.3 {
+                ", which draw more customers".to_string()
+            } else if cust_now > their * 1.3 {
+                ", and draws more customers than they do".to_string()
+            } else {
+                String::new()
+            }
+        ));
+        let avg_price = rivals.iter().map(|o| o.price as f64).sum::<f64>() / rivals.len() as f64;
+        if b.price as f64 > avg_price * 1.15 {
+            out.push("Charges more than its competitors.".into());
+        } else if (b.price as f64) < avg_price * 0.87 {
+            out.push("Undercuts its competitors on price.".into());
+        }
+    } else {
+        out.push(format!("The only {} in town.", b.kind.label().to_lowercase()));
+    }
+    if b.quality > 0.75 {
+        out.push("Known for quality.".into());
+    } else if b.quality < 0.35 {
+        out.push("Quality has slipped.".into());
+    }
+    let short = b.target_staff.saturating_sub(b.employees.len() as u32);
+    if short > 0 {
+        out.push(format!("Short of {short} staff."));
+    }
+    if b.distress_days > 0 {
+        out.push(format!(
+            "In trouble for {} day{}; a long run of losses can close it.",
+            b.distress_days,
+            if b.distress_days == 1 { "" } else { "s" }
+        ));
+    }
+    if profit < 0.0 && b.cash > 0 {
+        let days = b.cash as f64 / -profit;
+        if days < 60.0 {
+            out.push(format!("At this rate its cash lasts about {:.0} more days.", days));
+        }
+    }
+    out
+}
+
 pub fn business_json(w: &World, b: &Business, detail: bool) -> Value {
     let hist: Vec<Value> = if detail {
         b.history.iter().map(|d| json!({"day": d.day, "revenue": d.revenue, "wages": d.wages, "supplies": d.supplies, "customers": d.customers, "visitors": d.visitors, "units": d.units})).collect()
@@ -283,6 +386,7 @@ pub fn business_json(w: &World, b: &Business, detail: bool) -> Value {
         "cash": b.cash, "stock": b.stock, "price": b.price, "wage": b.wage, "staff": staff, "targetStaff": b.target_staff,
         "openings": b.target_staff.saturating_sub(b.employees.len() as u32), "quality": b.quality, "distress": b.distress_days,
         "profit7": b.recent_profit(7), "history": hist, "public": b.kind.is_public(),
+        "explain": if detail { business_explain(w, b) } else { vec![] },
     })
 }
 

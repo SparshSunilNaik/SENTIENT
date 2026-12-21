@@ -17,7 +17,6 @@ export interface Chunk {
   h: number;
 }
 
-const T_GRASS = 0;
 const T_ROAD = 1;
 const T_PLAZA = 2;
 const T_PARK = 3;
@@ -28,8 +27,31 @@ export class Ground {
   constructor(
     private world: WorldStatic,
     private scale: number,
+    private season: string = 'Spring',
   ) {
     this.build();
+  }
+
+  private grass(n: number): string {
+    const p: Record<string, [string, string, string]> = {
+      Spring: ['#6E9E55', '#699951', '#74A35A'],
+      Summer: ['#6A9A4C', '#64944A', '#72A252'],
+      Autumn: ['#8A9450', '#83894A', '#929B58'],
+      Winter: ['#DCE4E9', '#D3DCE3', '#E6ECF0'],
+    };
+    const c = p[this.season] ?? p.Spring;
+    return n < 0.33 ? c[0] : n < 0.66 ? c[1] : c[2];
+  }
+
+  private parkGrass(n: number): string {
+    const p: Record<string, [string, string, string]> = {
+      Spring: ['#79AE5E', '#73A859', '#80B463'],
+      Summer: ['#74A853', '#6EA24E', '#7BAF59'],
+      Autumn: ['#93A05A', '#8C9752', '#9AA862'],
+      Winter: ['#E2E9ED', '#D9E1E6', '#EAEFF2'],
+    };
+    const c = p[this.season] ?? p.Spring;
+    return n < 0.33 ? c[0] : n < 0.66 ? c[1] : c[2];
   }
 
   tile(x: number, y: number): number {
@@ -178,7 +200,7 @@ export class Ground {
         break;
       }
       case T_PARK: {
-        this.diamond(g, x, y, n < 0.33 ? '#79AE5E' : n < 0.66 ? '#73A859' : '#80B463');
+        this.diamond(g, x, y, this.parkGrass(n));
         // Gravel paths through the middle row/column of each park block.
         const lx = ((x - 1) % 9 + 9) % 9;
         const ly = ((y - 1) % 9 + 9) % 9;
@@ -186,13 +208,13 @@ export class Ground {
         if (ly === 3) this.quad(g, [[x, y + 0.3], [x + 1, y + 0.3], [x + 1, y + 0.7], [x, y + 0.7]], '#D7C7A2');
         for (let i = 0; i < 4; i++) {
           const [sx, sy] = iso(x + hash(x, y, i), y + hash(y, x, i + 5));
-          g.fillStyle = 'rgba(40,80,30,0.35)';
+          g.fillStyle = this.season === 'Winter' ? 'rgba(150,165,175,0.5)' : 'rgba(40,80,30,0.35)';
           g.fillRect(sx, sy - 2, 1, 2);
         }
         break;
       }
       case T_WATER: {
-        this.diamond(g, x, y, '#4E93B5');
+        this.diamond(g, x, y, this.season === 'Winter' ? '#A9CBDA' : '#4E93B5');
         const [sx, sy] = iso(x + 0.5, y + 0.5);
         g.fillStyle = 'rgba(220,240,250,0.35)';
         g.fillRect(sx - 8 + n * 6, sy - 2, 10, 1.2);
@@ -201,14 +223,14 @@ export class Ground {
       }
       default: {
         // Grass (also under buildings)
-        const base = t === T_GRASS ? (n < 0.33 ? '#6E9E55' : n < 0.66 ? '#699951' : '#74A35A') : '#6A9852';
+        const base = this.grass(n);
         this.diamond(g, x, y, base);
         for (let i = 0; i < 3; i++) {
           const [sx, sy] = iso(x + hash(x, y, i + 20), y + hash(y, x, i + 30));
           g.fillStyle = shade(base, i % 2 ? 0.15 : -0.15);
           g.fillRect(sx, sy - 2, 1, 2);
         }
-        if (flowers) {
+        if (flowers && this.season !== 'Winter') {
           const cols = ['#E46A7E', '#F2C14E', '#C77DDB', '#F7F1E3'];
           for (let i = 0; i < 10; i++) {
             const [sx, sy] = iso(x + 0.15 + hash(x, y, i + 40) * 0.7, y + 0.15 + hash(y, x, i + 50) * 0.7);
