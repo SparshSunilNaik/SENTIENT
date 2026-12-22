@@ -24,6 +24,25 @@ fn years(days: u64) -> String {
     }
 }
 
+/// End a generated line with a full stop if it has no closing punctuation.
+fn sentence(s: String) -> String {
+    let t = s.trim_end();
+    if t.ends_with(['.', '!', '?', '"', '”']) {
+        t.to_string()
+    } else {
+        format!("{t}.")
+    }
+}
+
+/// Lowercase only the first letter, so names later in the text keep their capitals.
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
 struct Chapter {
     title: &'static str,
     paras: Vec<String>,
@@ -169,11 +188,40 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
     if !rivals.is_empty() {
         ch.paras.push(format!("They have never got on with {}.", rivals.join(", ")));
     }
-    for e in events.iter().filter(|e| {
-        matches!(e.kind, EventKind::Rivalry | EventKind::Reconciled | EventKind::ClubFounded | EventKind::Helped | EventKind::StoodUp)
-    }) {
+    for e in events.iter().filter(|e| matches!(e.kind, EventKind::Rivalry | EventKind::Reconciled | EventKind::ClubFounded)) {
         ch.paras.push(format!("{}: {}", day_label(e.tick / TICKS_PER_DAY), e.text));
         ch.events.push(e.id);
+    }
+    // Missed meetings and favours repeat, so they are summed up per person rather than listed.
+    let mut tallies: std::collections::BTreeMap<(u8, CitizenId), (u32, u64, u64)> = std::collections::BTreeMap::new();
+    for e in events.iter().filter(|e| matches!(e.kind, EventKind::StoodUp | EventKind::Helped)) {
+        let (Some(&a), Some(&b)) = (e.actors.first(), e.actors.get(1)) else { continue };
+        let (role, other) = match (e.kind, a == cid) {
+            (EventKind::StoodUp, true) => (0, b),  // someone failed to turn up for them
+            (EventKind::StoodUp, false) => (1, a), // they failed to turn up
+            (_, true) => (2, b),                   // they helped someone
+            (_, false) => (3, a),                  // someone helped them
+        };
+        let day = e.tick / TICKS_PER_DAY;
+        let t = tallies.entry((role, other)).or_insert((0, day, day));
+        t.0 += 1;
+        t.2 = day;
+        ch.events.push(e.id);
+    }
+    for ((role, other), (n, first_day, last_day)) in tallies {
+        let o = w.citizens[other as usize].name();
+        let times = if n == 1 { "once".to_string() } else { format!("{n} times") };
+        let when = if n == 1 {
+            format!(", on {}", day_label(first_day))
+        } else {
+            format!(", between {} and {}", day_label(first_day), day_label(last_day))
+        };
+        ch.paras.push(match role {
+            0 => format!("{o} failed to turn up to meet {first} {times}{when}."),
+            1 => format!("{first} failed to turn up to meet {o} {times}{when}."),
+            2 => format!("{first} helped {o} {times}{when}."),
+            _ => format!("{o} helped {first} {times}{when}."),
+        });
     }
     let clubs: Vec<String> = c.clubs.iter().filter_map(|&k| w.clubs.get(k as usize)).map(|k| k.name.clone()).collect();
     if !clubs.is_empty() {
@@ -215,7 +263,7 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
             AmbitionStatus::Failed => format!("They hoped to {}, but {}", a.kind.label().to_lowercase(), a.outcome),
             AmbitionStatus::Abandoned => format!("They once meant to {}, but let it go: {}", a.kind.label().to_lowercase(), a.outcome),
         };
-        ch.paras.push(line);
+        ch.paras.push(sentence(line));
     }
     if c.peak_money > 0 {
         ch.paras.push(format!(
@@ -237,15 +285,11 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
         }
         LifeStatus::Departed => ch.paras.push(format!("{} has left {}.", c.name(), w.town)),
         LifeStatus::Active => {
-            ch.paras.push(format!(
-                "{} is {}, {} years old, {}.",
-                c.name(),
-                crate::lifecycle::stage_label(c.age).to_lowercase(),
-                c.age,
-                c.occupation(&w.businesses).to_lowercase()
-            ));
+            let stage = crate::lifecycle::stage_label(c.age).to_lowercase();
+            let article = if stage.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+            ch.paras.push(format!("{} is {article} {stage}, {} years old. Occupation: {}.", c.name(), c.age, c.occupation(&w.businesses)));
             if let Some(m) = crate::memory::recall(c, None, None, w.tick, 1).first() {
-                ch.paras.push(format!("Lately, what weighs on their mind is: {}.", m.summary.to_lowercase()));
+                ch.paras.push(format!("Lately, what weighs on their mind: {}", sentence(lower_first(&m.summary))));
             }
         }
     }

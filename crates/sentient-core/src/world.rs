@@ -340,9 +340,9 @@ fn migrate_v2(w: &mut World) {
     for i in 0..w.citizens.len() {
         let mut rng = Rng::derive(w.seed ^ 0x5EED_0002, i as u64);
         let home = w.households.get(w.citizens[i].household as usize).and_then(|h| h.home);
-        let home_name = home.map(|h| w.buildings[h as usize].name.clone());
+        let home_name = home.and_then(|h| w.buildings.get(h as usize)).map(|b| b.name.clone());
         let job = w.citizens[i].job.as_ref().map(|j| (j.business, j.title.clone(), j.hired_day));
-        let job_name = job.as_ref().map(|j| w.businesses[j.0 as usize].name.clone());
+        let job_name = job.as_ref().and_then(|j| w.businesses.get(j.0 as usize)).map(|b| b.name.clone());
         let c = &mut w.citizens[i];
         if c.values.is_unset() {
             c.values = crate::worldgen::random_values(&mut rng, &c.personality);

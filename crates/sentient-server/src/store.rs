@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 pub const DB_SCHEMA_VERSION: i64 = 2;
 const AUTO_SNAPSHOTS_KEPT: i64 = 12;
+const SHUTDOWN_SNAPSHOTS_KEPT: i64 = 5;
 
 pub struct Store {
     conn: Connection,
@@ -176,10 +177,17 @@ impl Store {
         )
         .map_err(|e| e.to_string())?;
         let id = tx.last_insert_rowid();
-        if kind == "auto" {
+        // Automatic and exit snapshots are pruned to the most recent few; manual saves,
+        // branch points and imports are kept.
+        let keep = match kind {
+            "auto" => Some(AUTO_SNAPSHOTS_KEPT),
+            "shutdown" => Some(SHUTDOWN_SNAPSHOTS_KEPT),
+            _ => None,
+        };
+        if let Some(keep) = keep {
             tx.execute(
-                "DELETE FROM snapshots WHERE kind = 'auto' AND id NOT IN (SELECT id FROM snapshots WHERE kind = 'auto' ORDER BY id DESC LIMIT ?1)",
-                params![AUTO_SNAPSHOTS_KEPT],
+                "DELETE FROM snapshots WHERE kind = ?1 AND id NOT IN (SELECT id FROM snapshots WHERE kind = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![kind, keep],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -554,8 +562,12 @@ mod tests {
         for _ in 0..20 {
             s.save_snapshot(&w, "auto", "").unwrap();
         }
+        for _ in 0..9 {
+            s.save_snapshot(&w, "shutdown", "Saved on exit").unwrap();
+        }
         let list = s.list_snapshots();
         assert_eq!(list.iter().filter(|x| x.kind == "auto").count() as i64, AUTO_SNAPSHOTS_KEPT);
+        assert_eq!(list.iter().filter(|x| x.kind == "shutdown").count() as i64, SHUTDOWN_SNAPSHOTS_KEPT, "exit snapshots must not pile up");
         assert!(list.iter().any(|x| x.kind == "manual"));
     }
 

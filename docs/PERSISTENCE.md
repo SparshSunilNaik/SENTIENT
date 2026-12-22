@@ -26,6 +26,8 @@ On start the newest snapshot that passes its checksum and deserializes is loaded
 
 Verified on the Windows laptop: shut down a running world and restarted it; the same world reopened in 14.6 ms with identical resident state.
 
+Also observed for real before v1.0.0: a background server was ended without a graceful shutdown (the laptop shut down), leaving SQLite's `-wal` file behind. A copy of that data opened with integrity ok and 0 invariant violations, at the last automatic snapshot. At most about 5 real minutes since the last autosave can be lost this way; `stop-sentient.cmd` before shutting down avoids even that.
+
 ## Retention
 Events below importance 30 older than 60 virtual days are deleted weekly; newsworthy events are kept indefinitely. A four-virtual-year headless run with 250 residents produced a 7.3 MB database (headless runs skip retention).
 

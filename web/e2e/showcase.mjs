@@ -45,6 +45,11 @@ async function runUntil(pred, speed, timeoutMs) {
   return pred(f);
 }
 const hour = (f) => f.clock.hour + f.clock.minute / 60;
+/** Reach a season quickly, then slow down to land inside an hour window. */
+async function runToSeason(season, fromDay, h0, h1) {
+  const there = await runUntil((f) => f.clock.season === season && f.clock.dayOfSeason >= fromDay, 5, 150000);
+  return there && (await runUntil((f) => f.clock.season === season && hour(f) >= h0 && hour(f) < h1, 3, 60000));
+}
 async function world(hash = '') {
   await page.goto(`${base}/#/world${hash}`);
   await page.waitForFunction(() => window.__renderer && window.__frame, null, { timeout: 60000 });
@@ -109,6 +114,9 @@ await shot('life-story');
 
 // ---- Society, rumours, economy, the Sentinel and the Laboratory.
 await page.goto(`${base}/#/society`);
+await page.waitForTimeout(1500);
+// Friends, partners, family and rivals only: acquaintances turned off with the page's own filter.
+await page.click('.chips button:has-text("Acquaintance")');
 await shot('society-graph', 4000);
 const community = await api('/api/community');
 const story = [...community.rumours.filter((r) => r.resolved != null), ...community.stories].sort((a, b) => (b.hops ?? b.reach) - (a.hops ?? a.reach))[0];
@@ -116,19 +124,26 @@ if (story) {
   save('spread', await api(`/api/spread?key=${story.key}`));
   await page.goto(`${base}/#/society/spread-k${story.key}`);
   await page.waitForSelector('.spread-hop', { timeout: 15000 });
-  await shot('rumour-spread', 2000);
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => document.querySelector('#spread-anchor')?.scrollIntoView({ behavior: 'instant', block: 'start' }));
+  await shot('rumour-spread', 1200);
 }
 await page.goto(`${base}/#/economy`);
 await shot('economy', 2500);
 await page.goto(`${base}/#/chronicle`);
 await page.waitForSelector('.masthead .title');
 await shot('sentinel', 2000);
-const withNotices = index.find((e) => e.category === 'Notices' || /died|born|welcomed/i.test(e.headline));
-if (withNotices) {
-  save('edition', await api(`/api/chronicle/${withNotices.day}`));
-  await page.goto(`${base}/#/chronicle/${withNotices.day}`);
-  await page.waitForSelector('.masthead .title');
-  await shot('sentinel-lead', 2000);
+// An edition with notices (births, deaths) and a profile or weekly round-up, for the inner pages.
+for (const e of index.slice(0, 60)) {
+  const ed = await api(`/api/chronicle/${e.day}`);
+  if (ed.notices?.length && (ed.profile || ed.weekly)) {
+    save('edition', ed);
+    await page.goto(`${base}/#/chronicle/${e.day}`);
+    await page.waitForSelector('.notices', { timeout: 15000 });
+    await page.evaluate(() => document.querySelector('.notices')?.scrollIntoView({ behavior: 'instant', block: 'center' }));
+    await shot('sentinel-notices', 1500);
+    break;
+  }
 }
 await page.goto(`${base}/#/lab`);
 await page.waitForSelector('h2:has-text("Mode")');
@@ -172,19 +187,22 @@ if (rainy) {
 }
 
 // ---- Autumn and winter, reached by running the calendar forward.
-if (await runUntil((f) => f.clock.season === 'Autumn' && f.clock.dayOfSeason >= 4 && hour(f) >= 11 && hour(f) < 14, 5, 120000)) {
+if (await runToSeason('Autumn', 4, 11, 14)) {
   await world();
   await page.evaluate(() => window.__renderer.home());
   await shot('autumn', 3500);
 }
-if (await runUntil((f) => f.clock.season === 'Winter' && f.clock.dayOfSeason >= 3 && hour(f) >= 11 && hour(f) < 14, 5, 120000)) {
+if (await runToSeason('Winter', 3, 11, 14)) {
   await world();
   await page.evaluate(() => window.__renderer.home());
   await shot('winter', 3500);
-  await runUntil((f) => f.weather.kind === 'Snow' && hour(f) >= 9 && hour(f) < 16, 5, 60000);
-  await world();
-  await view(hall.x + hall.w / 2, hall.y + hall.h / 2 + 2, 1.6);
-  await shot('winter-snow', 3500);
+  // Snow falls on its own in winter; wait for a snowy daytime if one comes.
+  const snowing = (f) => f.weather.kind === 'Snow' && f.clock.season === 'Winter';
+  if ((await runUntil(snowing, 4, 60000)) && (await runUntil((f) => snowing(f) && hour(f) >= 9 && hour(f) < 16, 2, 30000))) {
+    await world();
+    await view(hall.x + hall.w / 2, hall.y + hall.h / 2 + 2, 1.6);
+    await shot('winter-snow', 3500);
+  }
 }
 
 // ---- Spectator mode during the day.

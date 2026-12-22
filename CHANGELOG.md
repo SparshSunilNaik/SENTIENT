@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0 (2026-12-22)
+
+The first stable release. It is v0.9.5, accepted by the owner after hands-on use, plus release engineering. There are no new simulation features. SENTIENT is now in maintenance mode.
+
+- Version 1.0.0 everywhere: Cargo workspace, web package and lockfile. Settings now shows the running version, read from the server.
+- New browser checks: the app makes no requests outside this computer, and Settings reports the server's version. The social-graph check now finds people from the drawn pixels instead of assuming someone sits at the centre (it failed on young, fragmented towns).
+- A reproducible showcase script (`web/e2e/showcase.mjs`) captures the README screenshots and the recorded data it quotes from a running isolated world.
+- A portable Windows archive (`scripts/windows/package-release.ps1`): the CI-built executable plus launchers, with no installer and nothing added to startup.
+- A redesigned README; documentation on cross-platform determinism and on recovery after an unclean shutdown.
+- Final independent engineering audit; see docs/HANDOVER.md for findings and fixes.
+
+Existing worlds from 0.9.0 and 0.9.5 load unchanged.
+
 ## 0.9.5 (release candidate)
 
 Existing worlds load unchanged: world schema 2 adds only fields with defaults, and values and family links are derived on first load.

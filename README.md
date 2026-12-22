@@ -28,7 +28,7 @@ New here? Read the [first-run guide](docs/FIRST_RUN.md). See [docs/WINDOWS_SETUP
 
 ## Building from source (any OS)
 
-Requirements: Rust (stable, 1.87+), Node.js 20+.
+Requirements: Rust (stable, 1.89+), Node.js 20+.
 
 ```
 cd web && npm ci && npm run build && cd ..

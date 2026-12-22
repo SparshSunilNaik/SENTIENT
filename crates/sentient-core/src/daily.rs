@@ -571,6 +571,7 @@ fn housing_daily(w: &mut World) {
             // Household loses its home; members find the cheapest vacancy together or split.
             w.buildings[home as usize].households.retain(|&x| x != hi as u32);
             w.households[hi].home = None;
+            w.households[hi].owned = false;
             w.households[hi].arrears = 0;
             w.households[hi].days_in_arrears = 0;
             let total: Money = members.iter().map(|&m| w.citizens[m as usize].money).sum();
@@ -608,7 +609,9 @@ fn housing_daily(w: &mut World) {
         .households
         .iter()
         .filter(|h| {
+            // Owners pay no rent, so they never downsize into a rental.
             h.home.is_some()
+                && !h.owned
                 && h.members.iter().any(|&m| w.citizens[m as usize].active() && w.citizens[m as usize].has_goal(GoalKind::CheaperHome))
         })
         .map(|h| h.id)

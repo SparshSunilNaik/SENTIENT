@@ -109,6 +109,15 @@ fn serve(args: &Args) -> i32 {
         error!("refusing to bind to non-loopback address {host}; pass --allow-remote if you really mean it");
         return 2;
     }
+    // One server per data folder: a second one would rewind the first one's history on boot.
+    let _lock = match engine::lock_data_dir(&data) {
+        Ok(f) => f,
+        Err(e) => {
+            error!("{e}");
+            eprintln!("{e}");
+            return 1;
+        }
+    };
     let (frames, _) = tokio::sync::broadcast::channel::<Arc<String>>(16);
     let mut engine = match Engine::boot(
         data.clone(),
@@ -224,6 +233,16 @@ fn headless(args: &Args) -> i32 {
     let days: u64 = args.get("days").unwrap_or(1);
     let persist = args.flags.get("world").cloned();
     let data = args.data_dir();
+    let _lock = match &persist {
+        Some(_) => match engine::lock_data_dir(&data) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => None,
+    };
     let (mut store, mut w) = match &persist {
         Some(name) if engine::world_path(&data, name).exists() => match engine::open_world(&data, name) {
             Ok((s, w, _, _)) => (Some(s), w),
@@ -374,7 +393,7 @@ fn check(args: &Args) -> i32 {
         eprintln!("--world NAME is required");
         return 2;
     };
-    match engine::open_world(&data, name) {
+    match engine::open_world_readonly(&data, name) {
         Ok((store, w, notes, ms)) => {
             let v = invariants::check(&w);
             println!(
@@ -419,7 +438,7 @@ fn export(args: &Args) -> i32 {
         eprintln!("--world NAME and --out FILE are required");
         return 2;
     };
-    match engine::open_world(&data, name) {
+    match engine::open_world_readonly(&data, name) {
         Ok((_, w, _, _)) => match std::fs::write(out, store::compress(&w.to_json())) {
             Ok(_) => {
                 println!("exported {name} (day {}) to {out}", w.day() + 1);
@@ -462,6 +481,11 @@ fn import(args: &Args) -> i32 {
             return 1;
         }
     };
+    // The same validation as an import through the web interface.
+    if let Err(e) = engine::trial_run(&w) {
+        eprintln!("{e}");
+        return 1;
+    }
     let mut st = match store::Store::open(&engine::world_path(&data, name)) {
         Ok(s) => s,
         Err(e) => {

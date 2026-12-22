@@ -73,14 +73,15 @@ fn births_happen_and_respect_the_population_cap() {
         }
     }
     ok(&w);
-    // With the cap at today's population, nobody new is born or arrives.
-    let pop = w.population();
-    w.config.max_population = pop;
+    // With the cap at today's population, the town never grows past it. (Deaths and
+    // departures free room, so births may still happen while the town is below the cap.)
+    let cap = w.population();
+    w.config.max_population = cap;
     w.config.immigration = 0.0;
-    let before = w.citizens.len();
-    w.run_days(DAYS_PER_YEAR);
-    let new_births = w.citizens[before..].iter().filter(|c| c.born_day.is_some()).count();
-    assert_eq!(new_births, 0, "births exceeded the population cap");
+    for _ in 0..DAYS_PER_YEAR {
+        w.run_days(1);
+        assert!(w.population() <= cap, "population {} exceeded the cap {cap}", w.population());
+    }
 }
 
 #[test]
@@ -391,4 +392,38 @@ fn ten_years_of_generations_stay_consistent() {
         }
     }
     assert!(achieved > 0 && failed > 0);
+}
+
+#[test]
+fn a_crafted_schema_one_file_cannot_crash_the_loader() {
+    // An old-format file whose references point nowhere must be refused or loaded, never panic.
+    let w = new_world(12, WorldConfig { population: 20, ..Default::default() });
+    let mut v: serde_json::Value = serde_json::from_slice(&w.to_json()).unwrap();
+    v["schema"] = serde_json::json!(1);
+    v["households"][0]["home"] = serde_json::json!(999_999);
+    if let Some(c) = v["citizens"].as_array_mut().and_then(|cs| cs.iter_mut().find(|c| !c["job"].is_null())) {
+        c["job"]["business"] = serde_json::json!(999_999);
+    }
+    let r = std::panic::catch_unwind(|| World::from_json(v.to_string().as_bytes()).is_ok());
+    assert!(r.is_ok(), "loading a crafted schema-1 world panicked");
+}
+
+#[test]
+fn young_children_never_arrange_meetups() {
+    // Over several years of births, nobody under 13 should hold or miss an arranged meeting.
+    let mut w = new_world(21, WorldConfig { population: 70, ..Default::default() });
+    let mut stood_up_kids = 0;
+    for _ in 0..(DAYS_PER_YEAR * 3) {
+        w.run_days(1);
+        for c in w.citizens.iter().filter(|c| c.active() && c.age < 13) {
+            assert!(c.commitments.is_empty(), "{} (age {}) has an arranged meeting", c.name(), c.age);
+        }
+        for e in w.drain_outbox() {
+            if e.kind == EventKind::StoodUp && e.actors.iter().any(|&a| w.citizens[a as usize].age < 13) {
+                stood_up_kids += 1;
+            }
+        }
+    }
+    assert_eq!(stood_up_kids, 0);
+    assert!(w.citizens.iter().any(|c| c.born_day.is_some()), "the run should include children born in town");
 }

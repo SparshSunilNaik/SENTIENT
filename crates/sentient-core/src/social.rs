@@ -502,7 +502,13 @@ fn influence(w: &mut World, speaker: CitizenId, listener: CitizenId, building: O
     }
 }
 
+/// Youngest age at which a resident arranges to meet someone on their own.
+const MEETUP_MIN_AGE: u32 = 13;
+
 fn maybe_plan_meetup(w: &mut World, a: CitizenId, b: CitizenId, _clock: &Clock) {
+    if w.citizens[a as usize].age < MEETUP_MIN_AGE || w.citizens[b as usize].age < MEETUP_MIN_AGE {
+        return;
+    }
     let aff = rel(w, a, b).map(|r| r.affinity).unwrap_or(0.0);
     let aff2 = rel(w, b, a).map(|r| r.affinity).unwrap_or(0.0);
     if aff < 0.3 || aff2 < 0.2 {

@@ -34,6 +34,7 @@ Anything notable is recorded as an `Event` with an importance (0–100), the peo
 - All iteration is over vectors or `BTreeMap`s in id order; ties are broken by explicit keys.
 - Interventions are applied between ticks in the order received.
 - Tests assert identical state hashes for identical seeds and inputs, and that a restored snapshot continues identically.
+- **Across platforms the match is close, not exact.** Millhaven (seed 5505, 90 residents, 224 days) generated on an Apple-silicon Mac and on the x86-64 Windows laptop has the same 13,061 recorded events, residents and history. But 6 floating-point values in the 6.1 MB snapshot differ in their last digit (decision scores, one mood, one daily average), presumably from platform maths libraries. Two runs on the same platform are byte-identical. Long runs on different platforms can eventually diverge.
 
 ## Invariants (`invariants.rs`, checked in tests)
 Unique ids; valid building, business, household and relation references; household membership consistency; building capacity; money conservation (citizens + businesses + treasury + external = constant); no negative money, cash, stock or pantry; finite, in-range needs, traits and relation values; bounded memories, relations, logs and events; no resident stuck in an activity for more than two days.

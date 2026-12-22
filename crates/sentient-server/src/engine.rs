@@ -140,7 +140,37 @@ pub fn world_path(data: &Path, name: &str) -> PathBuf {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 48 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    // Windows reserves these device names in any folder, with or without an extension.
+    const RESERVED: &[&str] = &[
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4",
+        "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    !name.is_empty()
+        && name.len() <= 48
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !RESERVED.contains(&name.to_ascii_lowercase().as_str())
+}
+
+/// Hold the data folder for this process. Only one SENTIENT may write to a data folder at a
+/// time: opening a world rewinds its history to the last snapshot, which would erase what a
+/// running server recorded since. The lock is released when the returned file is dropped or
+/// the process ends, even if it crashes.
+pub fn lock_data_dir(data: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(data).map_err(|e| format!("cannot create {}: {e}", data.display()))?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join("sentient.lock"))
+        .map_err(|e| format!("cannot open the data-folder lock: {e}"))?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "SENTIENT is already running with the data folder {} (or another SENTIENT command is using it). Stop it first, for example with stop-sentient.cmd.",
+            data.display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("cannot lock the data folder: {e}")),
+    }
 }
 
 fn read_active(data: &Path) -> Option<String> {
@@ -156,8 +186,19 @@ fn write_active(data: &Path, name: &str) {
     }
 }
 
-/// Open (or recover) a world's store and its latest valid snapshot.
+/// Open (or recover) a world's store and its latest valid snapshot, rewinding recorded history
+/// to that snapshot. Only for the process that holds the data-folder lock.
 pub fn open_world(data: &Path, name: &str) -> Result<(Store, World, Vec<String>, f64), String> {
+    open_world_with(data, name, true)
+}
+
+/// Open a world to read it (check, export) without changing its recorded history, so it is
+/// safe while a server is running on the same data folder.
+pub fn open_world_readonly(data: &Path, name: &str) -> Result<(Store, World, Vec<String>, f64), String> {
+    open_world_with(data, name, false)
+}
+
+fn open_world_with(data: &Path, name: &str, rewind: bool) -> Result<(Store, World, Vec<String>, f64), String> {
     let t = Instant::now();
     let mut store = Store::open(&world_path(data, name))?;
     let integrity = store.integrity_check()?;
@@ -168,7 +209,9 @@ pub fn open_world(data: &Path, name: &str) -> Result<(Store, World, Vec<String>,
     let (_, world, problems) = store.latest_valid()?.ok_or_else(|| format!("world '{name}' has no snapshots"))?;
     notes.extend(problems);
     // Any history recorded after this snapshot belongs to a future we no longer have.
-    store.truncate_after(world.tick)?;
+    if rewind {
+        store.truncate_after(world.tick)?;
+    }
     Ok((store, world, notes, t.elapsed().as_secs_f64() * 1000.0))
 }
 
@@ -921,6 +964,48 @@ pub fn run_experiment(base: World, iv: Intervention, days: u32) -> Result<Value,
 mod tests {
     use super::*;
     use sentient_core::{new_world, WorldConfig};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sentient-engine-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn only_one_process_may_hold_a_data_folder() {
+        let d = scratch("lock");
+        let first = lock_data_dir(&d).expect("first lock");
+        let second = lock_data_dir(&d);
+        assert!(second.is_err(), "a second server or command must be refused while the folder is in use");
+        drop(first);
+        assert!(lock_data_dir(&d).is_ok(), "the lock is released when its holder goes away");
+    }
+
+    #[test]
+    fn checking_a_world_never_rewinds_its_history() {
+        let d = scratch("readonly");
+        let (mut store, mut w) = create_world(&d, "town", 9, 30).unwrap();
+        store.save_snapshot(&w, "auto", "").unwrap();
+        // History recorded after the snapshot, as a running server would have.
+        w.run_days(3);
+        store.insert_events(&w.drain_outbox()).unwrap();
+        let before = store.counts()["events"].as_i64().unwrap();
+        drop(store);
+        let (s2, _, _, _) = open_world_readonly(&d, "town").unwrap();
+        assert_eq!(s2.counts()["events"].as_i64().unwrap(), before, "check/export must leave history alone");
+        drop(s2);
+        let (s3, _, _, _) = open_world(&d, "town").unwrap();
+        assert!(s3.counts()["events"].as_i64().unwrap() < before, "the owner of the folder rewinds to the snapshot");
+    }
+
+    #[test]
+    fn windows_device_names_are_not_world_names() {
+        for n in ["con", "CON", "nul", "com1", "LPT9", "aux", "prn"] {
+            assert!(!valid_name(n), "{n}");
+        }
+        assert!(valid_name("console") && valid_name("demo") && valid_name("com10"));
+    }
 
     #[test]
     fn trial_run_rejects_tampered_worlds_and_accepts_good_ones() {

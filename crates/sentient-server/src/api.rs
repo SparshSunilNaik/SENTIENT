@@ -78,6 +78,17 @@ fn same_origin(origin: &str, host: &str) -> bool {
     !host.is_empty() && origin.strip_prefix("http://").map(|a| a.eq_ignore_ascii_case(host)).unwrap_or(false)
 }
 
+/// In remote mode the Host must be an IP address or localhost. A DNS name could be pointed at
+/// this machine by a hostile site (DNS rebinding), making its pages "same origin".
+fn literal_host(host: &str) -> bool {
+    let h = host.trim();
+    if let Some(rest) = h.strip_prefix('[') {
+        return rest.split(']').next().map(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok()).unwrap_or(false);
+    }
+    let name = h.rsplit_once(':').map(|(n, port)| if port.chars().all(|c| c.is_ascii_digit()) { n } else { h }).unwrap_or(h);
+    name.parse::<std::net::Ipv4Addr>().is_ok() || name.eq_ignore_ascii_case("localhost")
+}
+
 /// Returns a refusal if the request did not come from this computer's own pages.
 fn check_request(s: &AppState, req: &axum::extract::Request) -> Option<Response> {
     let refuse = || {
@@ -91,7 +102,7 @@ fn check_request(s: &AppState, req: &axum::extract::Request) -> Option<Response>
     if s.allow_any_host {
         // Remote viewing was explicitly enabled. Pages from other sites still may not
         // drive the app: a browser's Origin must be the app's own address.
-        if origin.map(|o| !same_origin(o, host)).unwrap_or(false) {
+        if !literal_host(host) || origin.map(|o| !same_origin(o, host)).unwrap_or(false) {
             return refuse();
         }
         return None;
@@ -389,13 +400,23 @@ fn _value(_: Value) {}
 
 #[cfg(test)]
 mod tests {
-    use super::{local_authority, safe_filename, same_origin};
+    use super::{literal_host, local_authority, safe_filename, same_origin};
 
     #[test]
     fn download_names_cannot_break_headers() {
         assert_eq!(safe_filename("sentinel-eldercombe-no12.html"), "sentinel-eldercombe-no12.html");
         assert_eq!(safe_filename("Evil\"<b>x</b>\r\nSet-Cookie: a.sentient"), "evil--b-x--b---set-cookie--a.sentient");
         assert_eq!(safe_filename("\"\"\""), "sentient-download");
+    }
+
+    #[test]
+    fn remote_mode_refuses_dns_names() {
+        assert!(literal_host("192.168.1.5:7878"));
+        assert!(literal_host("[::1]:7878"));
+        assert!(literal_host("localhost:7878"));
+        assert!(!literal_host("evil.example:7878"));
+        assert!(!literal_host("192.168.1.5.nip.io:7878"));
+        assert!(!literal_host(""));
     }
 
     #[test]
