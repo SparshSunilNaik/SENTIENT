@@ -59,4 +59,4 @@ then browse to http://127.0.0.1:7878 on the Mac.
 | Blank or patchy town | Make sure you're using the window opened by `run-sentient.cmd` (GPU disabled). Try Low quality. |
 | Interrupted shutdown (power loss) | Just start again: the newest valid snapshot is loaded; at most a few real minutes are lost. Recovery notes appear in the Laboratory. |
 | Want a fresh town | Laboratory → Worlds → Start a new town, or `app\sentient.exe new --world NAME --data C:\SENTIENT\data` |
-| Check a saved town | `app\sentient.exe check --world NAME --data C:\SENTIENT\data` |
+| Check a saved town | `app\sentient.exe check --world NAME --data C:\SENTIENT\data` (read-only; safe while SENTIENT is running) |

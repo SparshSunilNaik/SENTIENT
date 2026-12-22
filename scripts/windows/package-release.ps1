@@ -9,6 +9,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force (Join-Path $stage 'app') | Out-Null
 Copy-Item $Exe (Join-Path $stage 'app\sentient.exe')
 foreach ($f in 'run-sentient.cmd', 'stop-sentient.cmd', 'open-sentient.ps1', 'create-shortcut.ps1') { Copy-Item (Join-Path $src $f) $stage }
+Copy-Item (Join-Path $src '..\..\THIRD_PARTY_NOTICES.md') $stage
 @"
 SENTIENT $Version for Windows (x64)
 ===================================
@@ -29,6 +30,7 @@ Requirements: 64-bit Windows 10 or 11 and Microsoft Edge (or another modern brow
 Nothing is installed, nothing starts with Windows, and the server only listens on
 this computer (127.0.0.1).
 
+Third-party software and fonts: see THIRD_PARTY_NOTICES.md.
 Documentation: https://github.com/SparshSunilNaik/SENTIENT
 "@ | Set-Content -Encoding UTF8 (Join-Path $stage 'README.txt')
 $zip = Join-Path $Out "$name.zip"

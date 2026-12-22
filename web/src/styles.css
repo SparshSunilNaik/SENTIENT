@@ -1397,7 +1397,7 @@ table.data tr.click:hover td {
 
 .spread-hop {
   display: grid;
-  grid-template-columns: 70px 1fr;
+  grid-template-columns: minmax(0, 270px) 1fr;
   gap: 8px;
   padding: 3px 0;
   font-size: 12.5px;

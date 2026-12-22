@@ -547,7 +547,10 @@ pub fn spread(w: &World, key: u64) -> Value {
         .collect();
     let rumour =
         w.rumours.iter().find(|r| r.key == key).map(|r| json!({"text": r.text, "resolved": r.resolved, "kind": format!("{:?}", r.kind)}));
-    json!({"key": key.to_string(), "hops": hops, "rumour": rumour})
+    // For news, the recorded event the story is about (found through anyone who knows it).
+    let event = w.citizens.iter().flat_map(|c| c.beliefs.iter()).find(|b| b.key == key).and_then(|b| b.event).and_then(|e| w.event(e));
+    let text = rumour.as_ref().and_then(|r| r["text"].as_str().map(str::to_string)).or_else(|| event.map(|e| e.text.clone()));
+    json!({"key": key.to_string(), "hops": hops, "rumour": rumour, "text": text, "event": event.map(|e| e.id)})
 }
 
 /// Society overview extras: clubs, rumours and recent news travelling around town.

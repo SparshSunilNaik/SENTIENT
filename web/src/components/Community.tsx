@@ -49,6 +49,8 @@ interface Hop {
 }
 interface SpreadData {
   key: string;
+  text?: string | null;
+  event?: number | null;
   hops: Hop[];
   rumour: { text: string; resolved: boolean | null; kind: string } | null;
 }
@@ -85,7 +87,7 @@ export function SpreadView({ query, title, onClose }: { query: string; title?: s
       {error && <div className="error">{error}</div>}
       {d && (
         <>
-          <p style={{ fontFamily: 'var(--font-paper)', fontSize: 16 }}>{d.rumour?.text ?? title ?? 'News'}</p>
+          <p style={{ fontFamily: 'var(--font-paper)', fontSize: 17 }}>{d.text ?? d.rumour?.text ?? title ?? 'News'}</p>
           {d.rumour && <span className={`pill ${rumourStatus(d.rumour)[1]}`}>Rumour: {rumourStatus(d.rumour)[0].toLowerCase()}</span>}
           {d.hops.length === 0 ? (
             <p className="muted">No one has passed this on yet, or the record of it has been trimmed.</p>
@@ -105,7 +107,7 @@ export function SpreadView({ query, title, onClose }: { query: string; title?: s
               <div style={{ maxHeight: 340, overflowY: 'auto', marginTop: 8 }}>
                 {d.hops.map((h, i) => (
                   <div className="spread-hop" key={i}>
-                    <span className="faint">{h.time.split(',').slice(0, 2).join(',')}</span>
+                    <span className="faint" style={{ whiteSpace: 'nowrap' }}>{h.time}</span>
                     <span>
                       <button className="link" onClick={() => go('residents', h.to)}>
                         {h.toName}

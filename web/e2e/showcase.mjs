@@ -1,5 +1,6 @@
 // Capture the README showcase from a real, running SENTIENT server.
-// Usage: node e2e/showcase.mjs <baseUrl> <outDir> [chrome|msedge]
+// Usage: node e2e/showcase.mjs <baseUrl> <outDir> [chrome|msedge] [--only=section,section]
+// Sections: data, citizen, society, pages, school, evening, night, rain, seasons, snow, spectator, construction
 //
 // Use an isolated world (never your own towns): the script changes speed, runs time forward
 // and creates a "Growing Settlement" scenario world for the building-site shot. It never
@@ -8,7 +9,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const [base, out, channel = 'msedge'] = process.argv.slice(2);
+const [base, out, channel = 'msedge'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
+const want = (k) => !only.length || only.includes(k);
 mkdirSync(`${out}/data`, { recursive: true });
 const browser = await chromium.launch({ channel, headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
@@ -60,9 +63,17 @@ async function view(x, y, zoom) {
 
 await world();
 await control({ action: 'pause' });
+if ((await api('/api/frame')).world !== 'showcase' && (await api('/api/worlds')).some((x) => x.name === 'showcase')) {
+  await api('/api/worlds/showcase/open', {});
+  await world();
+  await control({ action: 'pause' });
+}
 const w = await api('/api/world');
 
 // ---- Pick a resident with a full recorded life, and keep the records the README quotes.
+let who = null;
+let index = [];
+if (want('data') || want('citizen')) {
 const people = (await api('/api/citizens')).filter((c) => c.active && c.age >= 30 && c.age <= 70);
 let best = null;
 for (const c of people) {
@@ -72,7 +83,7 @@ for (const c of people) {
     kids * 3 + (d.family?.partner ? 2 : 0) + (d.jobHistory?.length ?? 0) + (d.clubs?.length ?? 0) * 2 + (d.ambitions ?? []).filter((a) => a.status === 'Achieved').length * 2 + (d.beliefs?.length ? 1 : 0) + (d.owner ? 2 : 0);
   if (!best || score > best.score) best = { id: c.id, score };
 }
-const who = best.id;
+who = best.id;
 save('citizen', await api(`/api/citizen/${who}`));
 save('life', await api(`/api/citizen/${who}/life`));
 save('community', await api('/api/community'));
@@ -82,11 +93,13 @@ for (const k of ['Birth', 'Death', 'Inheritance', 'Graduation', 'HomePurchase', 
   ev[k] = await api(`/api/events?kind=${k}&limit=4&min=0`);
 }
 save('events', ev);
-const index = await api('/api/chronicle?limit=400');
+index = await api('/api/chronicle?limit=400');
 save('chronicle-index', index);
 console.log(`resident ${who}, ${index.length} editions, town ${w.town}`);
+}
 
 // ---- Midday in spring: the town, a resident, their mind, family and life.
+if (want('citizen')) {
 await runUntil((f) => hour(f) >= 12.25 && hour(f) < 13, 3, 30000);
 await world();
 await page.evaluate(() => window.__renderer.home());
@@ -111,13 +124,15 @@ await page.click('[role=tab]:has-text("Life story")');
 await page.waitForSelector('.chapter h3');
 await page.evaluate(() => document.querySelector('.chapter')?.scrollIntoView());
 await shot('life-story');
+}
 
 // ---- Society, rumours, economy, the Sentinel and the Laboratory.
+if (want('society')) {
 await page.goto(`${base}/#/society`);
 await page.waitForTimeout(1500);
-// Friends, partners, family and rivals only: acquaintances turned off with the page's own filter.
-await page.click('.chips button:has-text("Acquaintance")');
-await shot('society-graph', 4000);
+// Close friends, partners, family and rivals: the other ties turned off with the page's own filters.
+for (const k of ['Acquaintance', 'Friend']) await page.click(`.chips button:text-matches("^${k} \\d", "")`);
+await shot('society-graph', 4500);
 const community = await api('/api/community');
 const story = [...community.rumours.filter((r) => r.resolved != null), ...community.stories].sort((a, b) => (b.hops ?? b.reach) - (a.hops ?? a.reach))[0];
 if (story) {
@@ -128,6 +143,9 @@ if (story) {
   await page.evaluate(() => document.querySelector('#spread-anchor')?.scrollIntoView({ behavior: 'instant', block: 'start' }));
   await shot('rumour-spread', 1200);
 }
+}
+if (want('pages')) {
+if (!index.length) index = await api('/api/chronicle?limit=400');
 await page.goto(`${base}/#/economy`);
 await shot('economy', 2500);
 await page.goto(`${base}/#/chronicle`);
@@ -152,26 +170,38 @@ await page.evaluate(() => [...document.querySelectorAll('h2')].find((h) => h.tex
 await shot('scenarios', 1500);
 await page.evaluate(() => [...document.querySelectorAll('h2')].find((h) => h.textContent === 'Saves and timelines')?.scrollIntoView());
 await shot('timelines', 1500);
+}
 
 // ---- The school, then evening and night.
 const school = w.buildings.find((b) => b.kind === 'School');
 await world();
-if (school) {
+if (school && want('school')) {
   await view(school.x + school.w / 2, school.y + school.h / 2, 1.9);
   await shot('school', 2500);
 }
-await runUntil((f) => hour(f) >= 19.6 && hour(f) < 20.4, 3, 30000);
-await world();
-await page.evaluate(() => window.__renderer.home());
-await shot('city-evening', 3000);
-await runUntil((f) => hour(f) >= 21.5 && hour(f) < 22.5, 3, 30000);
-await world();
 const hall = w.buildings.find((b) => b.kind === 'TownHall');
-await view(hall.x + hall.w / 2 + 3, hall.y + hall.h / 2 + 3, 1.7);
-await shot('city-night', 3000);
+const clearSky = (f) => f.weather.kind === 'Clear' || f.weather.kind === 'Overcast';
+if (want('evening')) {
+  // A clear evening: look at the weather each day just before dusk, at most for a season.
+  for (let i = 0; i < 14; i++) {
+    await runUntil((f) => hour(f) >= 18.5 && hour(f) < 19.5, 4, 30000);
+    if (clearSky(await frame())) break;
+    await runUntil((f) => hour(f) >= 3 && hour(f) < 6, 5, 30000);
+  }
+  await runUntil((f) => hour(f) >= 19.75 && hour(f) < 20.4, 2, 30000);
+  await world();
+  await page.evaluate(() => window.__renderer.home());
+  await shot('city-evening', 3000);
+}
+if (want('night')) {
+  await runUntil((f) => hour(f) >= 21.5 && hour(f) < 22.5, 3, 30000);
+  await world();
+  await view(hall.x + hall.w / 2 + 3, hall.y + hall.h / 2 + 3, 1.7);
+  await shot('city-night', 3000);
+}
 
 // ---- Natural rain while people are out (umbrellas appear only on moving residents).
-const rainy = await runUntil((f) => (f.weather.kind === 'Rain' || f.weather.kind === 'Storm') && hour(f) >= 8 && hour(f) < 18.5, 5, 90000);
+const rainy = want('rain') && (await runUntil((f) => (f.weather.kind === 'Rain' || f.weather.kind === 'Storm') && hour(f) >= 7.5 && hour(f) < 19, 4, 240000));
 if (rainy) {
   await world();
   const t = await page.evaluate(() => {
@@ -187,18 +217,18 @@ if (rainy) {
 }
 
 // ---- Autumn and winter, reached by running the calendar forward.
-if (await runToSeason('Autumn', 4, 11, 14)) {
+if (want('seasons') && (await runToSeason('Autumn', 4, 11, 14))) {
   await world();
   await page.evaluate(() => window.__renderer.home());
   await shot('autumn', 3500);
 }
-if (await runToSeason('Winter', 3, 11, 14)) {
+if ((want('seasons') || want('snow')) && (await runToSeason('Winter', 3, 11, 14))) {
   await world();
   await page.evaluate(() => window.__renderer.home());
-  await shot('winter', 3500);
+  if (want('seasons')) await shot('winter', 3500);
   // Snow falls on its own in winter; wait for a snowy daytime if one comes.
   const snowing = (f) => f.weather.kind === 'Snow' && f.clock.season === 'Winter';
-  if ((await runUntil(snowing, 4, 60000)) && (await runUntil((f) => snowing(f) && hour(f) >= 9 && hour(f) < 16, 2, 30000))) {
+  if (want('snow') && (await runUntil(snowing, 4, 60000)) && (await runUntil((f) => snowing(f) && hour(f) >= 9 && hour(f) < 16, 3, 60000))) {
     await world();
     await view(hall.x + hall.w / 2, hall.y + hall.h / 2 + 2, 1.6);
     await shot('winter-snow', 3500);
@@ -206,6 +236,7 @@ if (await runToSeason('Winter', 3, 11, 14)) {
 }
 
 // ---- Spectator mode during the day.
+if (want('spectator')) {
 await runUntil((f) => hour(f) >= 10 && hour(f) < 15, 5, 60000);
 await world();
 await control({ action: 'speed', speed: 1 });
@@ -221,8 +252,10 @@ for (let i = 0; i < 40; i++) {
 }
 await page.keyboard.press('Escape');
 await control({ action: 'pause' });
+}
 
 // ---- A building site, in a Growing Settlement scenario world.
+if (want('construction')) {
 const grown = await api('/api/scenarios/growing', { name: 'showcase-growing' });
 console.log('scenario', JSON.stringify(grown));
 await world();
@@ -243,6 +276,7 @@ if (site) {
   await view(site.x + site.w / 2, site.y + site.h / 2, 2.0);
   await shot('construction', 3000);
   save('construction', site);
+}
 }
 console.log('errors', JSON.stringify(errors));
 await browser.close();
