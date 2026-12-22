@@ -35,8 +35,11 @@ Documentation: https://github.com/SparshSunilNaik/SENTIENT
 "@ | Set-Content -Encoding UTF8 (Join-Path $stage 'README.txt')
 $zip = Join-Path $Out "$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $stage -DestinationPath $zip
+# tar.exe (bsdtar, built into Windows 10 1803 and later) writes standard ZIP paths with '/';
+# Compress-Archive in Windows PowerShell 5.1 writes '\', which other systems mis-extract.
+& tar.exe -a -c -f $zip -C $Out $name
+if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-"$hash  $name.zip" | Set-Content -Encoding ASCII "$zip.sha256"
+[IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n")
 Write-Host "Created $zip"
 Write-Host "SHA-256 $hash"
