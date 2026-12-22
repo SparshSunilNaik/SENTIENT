@@ -188,8 +188,26 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
     if !rivals.is_empty() {
         ch.paras.push(format!("They have never got on with {}.", rivals.join(", ")));
     }
+    // A falling-out is recorded once from each side, often a day apart: tell it once.
+    let mut last_rivalry: std::collections::BTreeMap<(CitizenId, CitizenId), u64> = std::collections::BTreeMap::new();
     for e in events.iter().filter(|e| matches!(e.kind, EventKind::Rivalry | EventKind::Reconciled | EventKind::ClubFounded)) {
-        ch.paras.push(format!("{}: {}", day_label(e.tick / TICKS_PER_DAY), e.text));
+        let day = e.tick / TICKS_PER_DAY;
+        if e.kind == EventKind::Rivalry {
+            if let (Some(&a), Some(&b)) = (e.actors.first(), e.actors.get(1)) {
+                let pair = (a.min(b), a.max(b));
+                if last_rivalry.get(&pair).is_some_and(|&d| day.saturating_sub(d) <= 14) {
+                    ch.events.push(e.id);
+                    continue;
+                }
+                last_rivalry.insert(pair, day);
+            }
+        }
+        if e.kind == EventKind::Reconciled {
+            if let (Some(&a), Some(&b)) = (e.actors.first(), e.actors.get(1)) {
+                last_rivalry.remove(&(a.min(b), a.max(b)));
+            }
+        }
+        ch.paras.push(format!("{}: {}", day_label(day), e.text));
         ch.events.push(e.id);
     }
     // Missed meetings and favours repeat, so they are summed up per person rather than listed.

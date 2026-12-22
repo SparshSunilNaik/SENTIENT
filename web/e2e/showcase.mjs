@@ -131,7 +131,7 @@ if (want('society')) {
 await page.goto(`${base}/#/society`);
 await page.waitForTimeout(1500);
 // Close friends, partners, family and rivals: the other ties turned off with the page's own filters.
-for (const k of ['Acquaintance', 'Friend']) await page.click(`.chips button:text-matches("^${k} \\d", "")`);
+for (const k of ['Acquaintance', 'Friend']) await page.locator('.chips button', { hasText: new RegExp(`^${k} [0-9]`) }).click();
 await shot('society-graph', 4500);
 const community = await api('/api/community');
 const story = [...community.rumours.filter((r) => r.resolved != null), ...community.stories].sort((a, b) => (b.hops ?? b.reach) - (a.hops ?? a.reach))[0];
