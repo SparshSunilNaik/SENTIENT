@@ -233,6 +233,34 @@ await check('the welcome guide appears on first run, once', async () => {
   assert((await fresh.locator('.guide').count()) === 0, 'guide shown again');
   await fresh.close();
 });
+await check('a world exports to a file and imports back as a new world', async () => {
+  const r = await page.evaluate(async () => {
+    const before = (await (await fetch('/api/frame')).json()).world;
+    const bytes = await (await fetch('/api/export')).arrayBuffer();
+    const imp = await (await fetch('/api/import?name=e2e-roundtrip', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes })).json();
+    const worlds = await (await fetch('/api/worlds')).json();
+    // Go back to the world we started in.
+    await fetch(`/api/worlds/${before}/open`, { method: 'POST' });
+    return { size: bytes.byteLength, imp, names: worlds.map((w) => w.name), before };
+  });
+  assert(r.size > 1000, `export was only ${r.size} bytes`);
+  assert(!r.imp.error, `import failed: ${r.imp.error}`);
+  assert(r.names.some((n) => n.startsWith('e2e-roundtrip')), 'imported world not listed');
+});
+await check('a timeline branches from a snapshot and the original is untouched', async () => {
+  const r = await page.evaluate(async () => {
+    const start = await (await fetch('/api/frame')).json();
+    const snaps = await (await fetch('/api/snapshots')).json();
+    const b = await (await fetch('/api/branch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshot: snaps[0].id, label: 'e2e branch' }) })).json();
+    const now = await (await fetch('/api/frame')).json();
+    await fetch(`/api/worlds/${start.world}/open`, { method: 'POST' });
+    const back = await (await fetch('/api/frame')).json();
+    return { b, branchWorld: now.world, start: start.world, back: back.world };
+  });
+  assert(!r.b.error, `branch failed: ${r.b.error}`);
+  assert(r.branchWorld !== r.start, 'branching did not open a new timeline');
+  assert(r.back === r.start, 'could not return to the original world');
+});
 await check('the app makes no requests outside this computer', async () => {
   assert(external.length === 0, `external requests: ${external.slice(0, 3).join(', ')}`);
 });
