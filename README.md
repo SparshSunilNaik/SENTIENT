@@ -18,8 +18,8 @@ No language model is involved. The society is a deterministic simulation written
 **[Download for Windows](https://github.com/SparshSunilNaik/SENTIENT/releases/tag/v1.0.0)** · [Build from source](#getting-started) · [How it works](#what-makes-sentient-different) · [Architecture](#architecture) · [Limitations](#known-limitations)
 
 <p align="center">
-  <img src="docs/media/preview.webp" width="100%" alt="Animated clip of spectator mode: the camera glides over the town while residents walk between buildings.">
-  <br><sub>Spectator mode in Microsoft Edge on the Windows test laptop. Captured from the running application and played back faster than real time.</sub>
+  <img src="docs/media/preview.webp" width="100%" alt="Animated clip of spectator mode on a winter evening: the camera drifts over snowy streets and lit windows, then cuts to another busy place.">
+  <br><sub>Spectator mode on a winter evening, recorded from the running application in Microsoft Edge on the Windows test laptop. Cropped, and played back faster than real time.</sub>
 </p>
 
 ## A town through the seasons
@@ -34,6 +34,10 @@ Everything below is a screenshot of the running application in Microsoft Edge on
   <tr>
     <td><img src="docs/media/autumn.webp" alt="Millhaven in autumn with orange and yellow trees."><br><sub><b>Autumn.</b> One virtual year is 56 days, so the seasons turn every 14 days.</sub></td>
     <td><img src="docs/media/winter.webp" alt="Millhaven in winter with snow on roofs and ground and bare trees."><br><sub><b>Winter.</b> Snow on the roofs and bare trees, with snowfall when the weather turns.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/rain-umbrellas.webp" alt="A rainy morning near the Town Hall; two residents walk with umbrellas."><br><sub><b>Rain.</b> Umbrellas come out, and outdoor plans lose their appeal.</sub></td>
+    <td><img src="docs/media/winter-snow.webp" alt="Snow falling on the town square in winter."><br><sub><b>Snow.</b> Snowfall on a winter morning, with the fountain in the town square.</sub></td>
   </tr>
   <tr>
     <td><img src="docs/media/city-night.webp" alt="A night close-up of the town square with lit windows."><br><sub><b>Night.</b> Most residents are asleep; the night owls are still out.</sub></td>
