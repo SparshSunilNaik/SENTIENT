@@ -2,7 +2,36 @@
 
 All numbers below were measured, not estimated. Target machine: Acer Predator Helios Neo 16, Intel Core i7-13700HX, 16 GB RAM, Windows 11 (build 26200), release build.
 
-## Simulation (`scripts/windows/bench.ps1` → `sentient bench --days 3`), v0.9.5
+## v1.0.0 (final release)
+
+### Simulation (`scripts/windows/bench.ps1` → `sentient bench --days 3`)
+
+| Residents | Ticks/s | Virtual days per real minute | Mean tick | Worst tick | Save | Load | Snapshot (JSON) | Peak RAM |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 267,514 | 11,146 | 4 µs | 222 µs | 10 ms | 4 ms | 0.7 MB | 11.4 MB |
+| 100 | 122,543 | 5,106 | 8 µs | 322 µs | 20 ms | 7 ms | 1.6 MB | 16.1 MB |
+| 250 | 35,567 | 1,482 | 28 µs | 1,066 µs | 50 ms | 18 ms | 3.8 MB | 26.3 MB |
+| 500 | 16,107 | 671 | 62 µs | 2,859 µs | 99 ms | 35 ms | 7.2 MB | 43.8 MB |
+| 1,000 | 5,733 | 239 | 174 µs | 8,906 µs | 212 ms | 73 ms | 15.1 MB | 82.8 MB |
+
+Results are within a few percent of v0.9.5; the release fixes did not change speed. Raw results: `artifacts\bench-v1.0.0.json` on the laptop.
+
+### Rendering (headless Edge on the laptop, whole-town view, CPU draw time per frame)
+
+| Residents | Mean | 95th percentile | Residents on screen |
+|---|---|---|---|
+| 50 | 0.60 ms | 2.0 ms | 13 |
+| 250 | 1.64 ms | 3.6 ms | 27 |
+| 500 | 1.50 ms | 4.3 ms | 76 |
+| 1,000 | 5.28 ms | 11.5 ms | 252 |
+
+### Long and accelerated runs (v1.0.0 code)
+- 100 residents, 40 virtual years, on the Mac: 111 s and 0 invariant violations. There were 97 births and 65 deaths, a third generation from about year 28, and 0 evictions. The population ended at 193, the snapshot at 10.5 MB, and peak memory at 107 MB.
+- 300 residents, 6 virtual years, saved to SQLite daily, on the laptop: 249 s and 0 invariant violations.
+
+## History: v0.9.5
+
+### Simulation, v0.9.5
 
 | Residents | Ticks/s | Virtual days per real minute | Mean tick | Worst tick | Save | Load | Snapshot (JSON) | Peak RAM |
 |---|---|---|---|---|---|---|---|---|
@@ -16,7 +45,7 @@ All numbers below were measured, not estimated. Target machine: Acer Predator He
 
 The simulation is one thread. The live server caps work at 24 ms per 33 ms loop. Idle (paused), the loop sleeps 250 ms between checks.
 
-## Long runs
+### Long runs (v0.9.5)
 | Run | Where | Result |
 |---|---|---|
 | 100 residents, 40 virtual years (2,240 days), seed 3 | Mac, `examples/generations` | 78 s, **0 invariant violations**, 157 residents at the end, 75 births, 63 deaths, 8 third-generation residents, 50 homes bought, 0 evictions, 139 rumours confirmed and 276 disproved, snapshot 9.2 MB, peak RSS 126 MB |
@@ -26,7 +55,7 @@ The simulation is one thread. The live server caps work at 24 ms per 33 ms loop.
 
 Observed long-run trends, reported rather than tuned away: the town ages (elders go from 12 to 41 over 40 years), the population drifts down slowly after year 20 (176 → 157), and wealth inequality rises (Gini 0.46 → 0.57).
 
-## Rendering (v0.9.5)
+### Rendering (v0.9.5)
 Measured in Microsoft Edge on the laptop (headless, 1600×900, high quality, default GPU path through the faulty RTX 4050, so the worst case) with `web/e2e/perf.mjs`. Values are CPU milliseconds spent in the renderer's draw per frame over 6 seconds at 4× speed.
 
 | Residents | Whole town: mean / p95 | Close-up: mean / p95 |

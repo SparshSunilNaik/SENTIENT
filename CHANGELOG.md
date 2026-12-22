@@ -2,16 +2,37 @@
 
 ## 1.0.0 (2026-12-22)
 
-The first stable release. It is v0.9.5, accepted by the owner after hands-on use, plus release engineering. There are no new simulation features. SENTIENT is now in maintenance mode.
+The first stable release. It is v0.9.5, accepted by the owner after hands-on use, plus a final audit, bug fixes and release engineering. There are no new features. SENTIENT is now in maintenance mode.
 
-- Version 1.0.0 everywhere: Cargo workspace, web package and lockfile. Settings now shows the running version, read from the server.
-- New browser checks: the app makes no requests outside this computer, and Settings reports the server's version. The social-graph check now finds people from the drawn pixels instead of assuming someone sits at the centre (it failed on young, fragmented towns).
-- A reproducible showcase script (`web/e2e/showcase.mjs`) captures the README screenshots and the recorded data it quotes from a running isolated world.
-- A portable Windows archive (`scripts/windows/package-release.ps1`): the CI-built executable plus launchers, with no installer and nothing added to startup.
-- A redesigned README; documentation on cross-platform determinism and on recovery after an unclean shutdown.
-- Final independent engineering audit; see docs/HANDOVER.md for findings and fixes.
+Existing worlds from 0.9.0 and 0.9.5 load unchanged. Simulation fixes mean a given seed now develops differently than it did in 0.9.5.
 
-Existing worlds from 0.9.0 and 0.9.5 load unchanged.
+### Fixes from the final audit and testing
+- **Data safety.** Only one SENTIENT process may use a data folder at a time, enforced by a lock file. Before this, a second server, or `check` or `export` run against a running town, rewound that town's recent history. `check` and `export` are now read-only and safe while SENTIENT runs. The command-line import is validated like the web import. Exit snapshots are pruned to the latest five instead of accumulating.
+- **Security.** In `--allow-remote` mode, Host headers must be IP addresses or `localhost`, which closes DNS rebinding in that opt-in mode. Windows device names (`con`, `nul`, `com1`…) are rejected as world names. A crafted old-format world file can no longer crash the loader.
+- **Simulation.**
+  - Children under 13 no longer arrange meetups; toddlers were "failing to turn up" to café dates.
+  - Nobody is hired twice in one morning; a phantom "left X for a new position" was being recorded for a job held for minutes.
+  - Home owners never downsize into rentals, where they would have lived rent-free.
+- **Text.**
+  - Life stories sum up repeated missed meetings and favours per person.
+  - A falling-out or reconciliation recorded from both sides is told once.
+  - Names keep their capitals.
+  - Closure notices no longer say "0 staff lost their jobs".
+  - The spread view shows the story's own text with readable times.
+  - Rumours that resurface are listed once.
+
+### Release engineering
+- Version 1.0.0 in every manifest and lockfile. Settings shows the running version, read from the server. The minimum Rust version is 1.89 (needed for file locking).
+- Browser checks grew from 23 to 27:
+  - export and import round trip;
+  - timeline branching;
+  - no requests leave the computer;
+  - the version shown in Settings.
+
+  The social-graph check now finds people from the drawn pixels.
+- Rust tests grew from 62 to 69, covering the lock, read-only checking, device names, DNS-name hosts, crafted files, the meetup age rule and same-morning hiring.
+- `web/e2e/showcase.mjs` captures the README screenshots and the recorded data it quotes from a running, isolated world. `scripts/third_party_notices.py` generates `THIRD_PARTY_NOTICES.md`. `scripts/windows/package-release.ps1` builds the portable Windows archive.
+- A redesigned README with a banner, an animated preview and 23 screenshots from the final build. The documentation now covers cross-platform determinism and recovery after an unclean shutdown.
 
 ## 0.9.5 (release candidate)
 

@@ -1,145 +1,167 @@
-# Handover (v0.9.5)
+# Handover (v1.0.0)
 
-## A. Project state
+## A. Release
 | | |
 |---|---|
-| Version | 0.9.5, a release candidate. v1.0 is reserved for after your hands-on acceptance and has not been tagged |
-| Repository | https://github.com/SparshSunilNaik/SENTIENT (public), branch `main` |
-| Tag | `v0.9.5` on the commit containing this document (`git log -1 v0.9.5`) |
+| Version | **1.0.0**, the first stable release. SENTIENT is now in maintenance mode |
+| Repository | https://github.com/SparshSunilNaik/SENTIENT (public; visibility unchanged) |
+| Tag and release | `v1.0.0` → https://github.com/SparshSunilNaik/SENTIENT/releases/tag/v1.0.0, with the portable Windows archive and its SHA-256 |
+| Branch | `main`. Earlier tags `v0.9.0` and `v0.9.5` are preserved; history was never rewritten |
 | CI | GitHub Actions: Rust on Ubuntu and Windows (fmt, clippy `-D warnings`, tests, headless smoke run), web checks, Windows package |
-| Working tree | Clean on the Mac and Windows checkouts at handover |
 
-## B. Infrastructure
-- **SSH:** from the Mac, `ssh <user>@<laptop-ip>` with the existing ED25519 key; the host key is already in `known_hosts`. The address and account are kept out of the repository. The default remote shell is `cmd`.
+## B. Acceptance, and what it does and doesn't cover
+The owner opened, explored and accepted v0.9.5 on the Windows laptop and approved the 1.0 release. That is a general acceptance. It is not a record of specific technical checks:
+
+- on-screen frame rate was not measured;
+- not every sound setting was tried;
+- spectator mode was not confirmed on the physical display.
+
+All automated rendering checks in this project ran in headless browsers.
+
+## C. Infrastructure
+- **Controller:** the Mac, which holds the git checkout and the GitHub CLI. **Runtime:** the Windows laptop, reached over SSH with key authentication; its address and account are kept out of the repository.
 - **Windows workspace `C:\SENTIENT`:**
-  - `src\`: git checkout.
-  - `app\sentient.exe`: current build.
-  - `data\`: your towns.
-  - `test-data\`: test, migration, benchmark and screenshot worlds; safe to delete.
-  - `artifacts\`: benchmarks and screenshots.
-  - `backups\v0.9.0-20261221-2157\`: a verified copy of your worlds taken before any v0.9.5 code touched them, with SHA-256 sums.
-  - Launchers in the root.
-- **Not changed:** drivers, GPU settings, firewall, services, startup items, registry and browser settings. Nothing starts with Windows. No desktop shortcut was created; `create-shortcut.ps1` is there if you want one.
-- **Service:** `sentient.exe serve` on `127.0.0.1:7878` only. Requests whose Host or Origin isn't this computer are refused. Optional model settings in `data\llm.json` remain disabled, with 0 tokens used.
 
-## C. What v0.9.5 adds (all verified unless marked)
-| Area | Status | Evidence |
-|---|---|---|
-| Values, interests, ambitions, careers, decision summaries | **Complete and verified** | Society tests (values change saving and eating out; promotions); Mind tab e2e check; 40-year run (2,000+ ambitions resolved) |
-| Generations: births, school, coming of age, death, inheritance, family trees | **Complete and verified** | Society tests; 40-year run: 75 births, 63 deaths, 8 third-generation residents, 0 violations |
-| Information: news and rumours spread person to person, rumour confirmation, spread view | **Complete and verified** | Tests (news reaches some but not all; rumours settle); 40-year run: 139 confirmed, 276 disproved; Society e2e check |
-| Clubs, neighbours, districts | **Complete and verified** | Club test; e2e check; district labels on the map |
-| Town growth: construction, schools, renovation, inward investment, home ownership | **Complete and verified** | Housing-pressure test; 8 sites started and finished per 20-year run; building-site and school screenshots |
-| Economy fixes and business explanations | **Complete and verified** | 0 evictions in 20- and 40-year runs (was 246–468); explanations in the building inspector |
-| Visual pass: seasons, new buildings, street furniture, walk cycle, children and elders, umbrellas, smooth zoom, selection | **Complete, verified by screenshots** | `docs/screenshots/world-*.png` (winter, autumn, school, night, rain) |
-| Spectator mode with camera director | **Complete; verified headless** | e2e check plus `spectator.png`. The fullscreen window on the real desktop has not been seen |
-| Ambient sound | **Implemented; not heard** | Off by default (e2e check). Audio output cannot be verified over SSH |
-| Sentinel: notices, obituaries, weekly business, profile, retrospective, rumour mill, weather report, citations, HTML export | **Complete and verified** | Chronicle e2e check (citation opens the record); the export is served with a strict CSP |
-| Life stories | **Complete and verified** | e2e check plus `life-story.png` |
-| Scenario library and employment shock | **Complete and verified** | Reproducibility test; Laboratory e2e check; Growing Settlement created and run |
-| Usability: first-run guide, settings, Happening now | **Complete and verified** | e2e checks (the guide appears once; sound off by default) |
-| Windows launcher | **Unchanged and working**; optional shortcut script added | `run-sentient.cmd` starts `app\sentient.exe`, which is the latest build |
+  | Folder or file | Contents |
+  |---|---|
+  | `src\` | git checkout |
+  | `app\sentient.exe` | the running build |
+  | `data\` | your towns |
+  | `test-data\` | test, migration, benchmark and screenshot worlds; safe to delete |
+  | `artifacts\` | benchmarks, showcase captures, release archive |
+  | `backups\` | verified backups (below) |
+  | root | launchers, including the optional `create-shortcut.ps1` |
 
-**Partial or deferred:**
-- Third generations appear only after about 20 years.
-- Career changes rarely succeed: 11 of 117 over 40 years.
-- Building styles do not change on renovation; renovation is recorded but not drawn differently.
-- No districts-level economy.
+- **Not changed:** drivers, GPU settings, firewall, services, startup items, registry and browser settings. Nothing starts with Windows. No shortcut was created.
 
-## D. Test results (final run)
+## D. What changed in 1.0.0
+See [CHANGELOG.md](../CHANGELOG.md). In short: a final independent audit, and fixes for everything release-relevant it or testing found.
+
+- **Data-folder lock**, so two processes can never rewind each other's history. `check` and `export` are now read-only.
+- **Security:**
+  - DNS-name hosts are refused in `--allow-remote` mode;
+  - Windows device names are rejected as world names;
+  - crafted old-format files cannot crash the loader;
+  - the CLI import is validated;
+  - exit snapshots are pruned.
+- **Simulation:**
+  - no meetups for children under 13;
+  - no same-morning double hiring;
+  - owners don't downsize into rentals.
+- **Life-story and notice text:** tidier, with repeats summed up.
+- **Release work:** the README redesign; third-party notices; the Windows archive; four new browser checks and seven new Rust tests.
+
+## E. Final audit
+An independent review of the release candidate covered:
+
+- determinism and invariants;
+- persistence, recovery and branching;
+- the local-only guard and headers;
+- import validation and filesystem safety;
+- resource limits;
+- offline operation and CPU rendering;
+- dependencies.
+
+**Found and fixed (release-blocking).** Running `sentient check`, `export`, `headless --world` or a second server against a data folder that a running server was using rewound that world's recent events, editions and statistics. Fixed with the lock and read-only opening, and tested. Every earlier `check` in this project's history was run on copies or with the server stopped, so the owner's worlds were never affected.
+
+**Found and fixed (non-blocking).** DNS rebinding in `--allow-remote` mode; a panic on a crafted schema-1 file; the CLI import skipping validation; exit snapshots accumulating; Windows device names; owners keeping their `owned` flag in a rental. Final testing also found:
+
+- toddlers arranging meetups;
+- same-morning double hiring that produced phantom "left X" events;
+- life-story repetitions and capitalisation;
+- "0 staff lost their jobs";
+- the spread view showing "News" instead of the story;
+- duplicate rumour rows.
+
+All are fixed.
+
+**Documented, not changed:**
+- Background experiments (`/api/experiment`) have no concurrency limit. This is local only, and the UI runs one at a time.
+- The *Generational Town* scenario pauses the town for a few seconds while it pre-simulates.
+- The optional LLM adapter will contact any `http://` address the owner writes in `llm.json`.
+- Stale `.partial` files are only cleaned when the same name is retried.
+- Floating-point results can differ in the last digit across processor architectures.
+
+**Confirmed sound:**
+- No HashMap iteration and no wall-clock time inside the simulation.
+- Every money movement goes through the conserved transfer.
+- The guard covers every route, including the WebSocket.
+- No external URLs in the UI or the build.
+- No WebGL or WebGPU.
+- Request size and decompression limits are in place.
+
+**Dependency audit:**
+- `npm audit`: 0 vulnerabilities (runtime and full).
+- `cargo audit` is not installed and was not run. The HTTP, SQLite and compression crate versions are listed in the audit notes; there are no TLS or HTTP-client crates.
+
+## F. Test results (exact release code)
 | Suite | Mac | Windows |
 |---|---|---|
-| Rust: 17 core unit, 20 simulation, 12 society, 13 server (`cargo test --release`) | 62 pass | 62 pass |
-| Web unit (`npm test`) | 6 pass | 6 pass |
-| End-to-end in a real browser (`node web/e2e/run.mjs`) | 23 pass (Chrome) | 23 pass (Edge, on a migrated copy of Eldercombe) |
-| Lint and format (clippy `-D warnings`, fmt, eslint, tsc) | clean | builds clean |
+| Rust: 17 core, 20 simulation, 15 society, 17 server | 69 pass | 69 pass |
+| Web unit (Vitest) | 6 pass | 6 pass |
+| Browser checks (`web/e2e/run.mjs`) | 27 pass (Chrome) | 27 pass (Edge, on a migrated copy of Eldercombe) |
+| clippy `-D warnings`, fmt, ESLint, tsc | clean | builds clean |
+| Migration: copies of Eldercombe, Ashhaven and Millhaven opened with v1.0.0 | | integrity ok, 0 violations |
+| Restart: graceful shutdown then reopen | | identical tick (125,040), clock and population |
+| Accelerated: 300 residents × 6 years, saved daily | | 0 violations, 249 s |
+| 40 years × 100 residents | 0 violations, 111 s | |
 
 No tests were skipped. Details are in [TESTING.md](TESTING.md).
 
-## E. Performance (laptop, measured): before → after
-| | v0.9.0 | v0.9.5 |
-|---|---|---|
-| Simulation ticks/s at 50 / 100 / 250 / 500 / 1,000 residents | 310k / 156k / 49.8k / 19.3k / 6.9k | 247k / 114k / 38.7k / 15.7k / 5.6k (18–27% slower) |
-| Virtual days per real minute at 1,000 | 287 | 234 (4.7× above the fastest speed setting) |
-| Peak RAM at 1,000 | 101.8 MB | 85.0 MB |
-| Save / load at 1,000 | 229 / 86 ms | 216 / 76 ms |
-| Whole-town draw at 50–500 | 0.3–1.1 ms | 0.1–2.0 ms (1,000 residents: 3.9 ms) |
-| Dusk (light changing) | about 200 ms per redraw, up to 25 per dusk | Cross-faded layers: 1.5–2.6 ms mean, 2–3 redraws |
+## G. Performance (Windows laptop, v1.0.0)
+**Simulation:**
+- At 50, 100, 250, 500 and 1,000 residents: 267,514, 122,543, 35,567, 16,107 and 5,733 ticks/s.
+- At 1,000 residents: 239 virtual days per real minute, an 8.9 ms worst tick and 83 MB peak memory.
 
-Full tables are in [PERFORMANCE.md](PERFORMANCE.md).
+**Whole-town draw cost** (headless Edge): 0.6, 1.6, 1.5 and 5.3 ms mean for 50, 250, 500 and 1,000 residents.
 
-## F. Long-horizon findings (100 residents, 40 virtual years, 78 s)
-- **Stability:** 0 invariant violations; money conserved throughout; 0 evictions; snapshot 9.2 MB; peak 126 MB.
-- **Demography:** 157 residents in year 40. 75 births and 63 deaths. The town ages, with elders rising from 12 to 41, and shrinks slowly after year 20.
-- **Inequality:** the Gini coefficient rises from 0.46 to 0.57.
-- **Fix made after this run:** the "get back on their feet" ambition failed three times out of four. The bar was harsh, so people back in work with rent paid now count as recovered. The rerun gives 218 recovered and 1 failed.
-- **Open:** career changes rarely succeed.
+Compared with v0.9.0, the simulation is about 20% slower, the cost of the 0.9.5 systems. A cached-city redraw takes 100–200 ms on the laptop's CPU canvas, after a zoom settles. Full tables are in [PERFORMANCE.md](PERFORMANCE.md).
 
-## G. Security review (independent agent, then fixed)
-There were no critical or high findings. The following were fixed, each with a regression test where possible:
-- **Medium:** a crafted import could crash the new community and spread views. All schema-2 references and size caps are now validated, and the trial run exercises the new views.
-- **Low–medium:** clickjacking, since the app could be framed. `X-Frame-Options: DENY` and `frame-ancestors 'none'` are now sent on every response.
-- **Low–medium:** `--allow-remote` disabled the Origin check. In that mode a browser Origin must now match the server's address.
-- **Low fixes:**
-  - download filenames are sanitised;
-  - stale `.partial` files are removed;
-  - scenario names stay within the valid length;
-  - the edition limit is clamped;
-  - the event lookup no longer overflows.
-- **Personal details:** the laptop's address and account were redacted from the docs. They remain in earlier commits, because history was not rewritten, per your rule.
-- **Noted, not changed:**
-  - the Generational scenario pauses the running town for a few seconds while it pre-simulates;
-  - `/api/experiment` has no concurrency limit.
-- **Confirmed sound:** Host/Origin guard coverage, HTML escaping in the exported newspaper, bound SQL parameters, LLM off by default, no `innerHTML` in the UI, and no network requests from the sound engine.
-- **Audits:** `cargo audit` is not installed. `npm audit --offline` reported 0, but has no advisory data offline, so that result is inconclusive.
+## H. Long-horizon findings (40 years, 100 residents, v1.0.0 code)
+- **Stability:** 0 invariant violations and 0 evictions.
+- **Population:** grew from 100 to a peak of 207 and ended at 193. There were 97 births and 65 deaths, and a third generation appeared from about year 28.
+- **Ageing:** there were 47 elders by year 40.
+- **Inequality:** the Gini coefficient ranged between 0.34 and 0.54.
+- **Career changes:** 19 of 89 attempts succeeded.
+- **Hardship:** "get back on their feet" ambitions now nearly always succeed (274 of 287).
 
-## H. Worlds: preservation and migration
-| World | Town | State at handover | Migration result |
+## I. Worlds: preservation and migration
+| World | Town | State | Notes |
 |---|---|---|---|
-| `demo` (opens first) | Eldercombe | day 61, 92 residents, 60 editions | A copy was checked and run first: integrity ok, 0 violations, 23 e2e checks passed. The live world is now running on v0.9.5 with 0 violations |
-| `main` | Ashhaven | day 1, 60 residents, untouched | integrity ok, 0 violations |
-| `heritage` (new) | Millhaven | day 225, 139 residents: four years of families, clubs, a school and careers | created with v0.9.5 |
+| `demo` (opens first) | Eldercombe | day 62, 92 residents | The previous session's server ended without a graceful shutdown (the laptop shut down); the copy recovered with integrity ok and 0 violations |
+| `main` | Ashhaven | day 1, 60 residents | untouched |
+| `heritage` | Millhaven (owner's copy) | day 225, 139 residents | Generated with v0.9.5. The README's Millhaven is a fresh v1.0.0 generation from the same seed, which now develops differently (151 residents) |
 
-The pre-upgrade backup is in `C:\SENTIENT\backups\v0.9.0-20261221-2157`. The originals' hashes matched it just before the upgrade.
+**Backups**, both verified by opening a copy:
 
-## I. Starting SENTIENT
-1. Double-click `C:\SENTIENT\run-sentient.cmd`. It is already running; the launcher detects that and opens the window.
-2. A welcome guide appears the first time. See also [FIRST_RUN.md](FIRST_RUN.md).
-3. Controls:
+- `C:\SENTIENT\backups\v0.9.0-20261221-2157` (before v0.9.5).
+- `C:\SENTIENT\backups\v0.9.5-pre-v1.0.0-20261222-1856` (before v1.0.0, byte for byte including the WAL files). Its `SHA256SUMS.txt` lists every file.
+
+No live world was used for testing, screenshots or benchmarks.
+
+## J. Starting SENTIENT on Windows
+1. Double-click `C:\SENTIENT\run-sentient.cmd`. If SENTIENT is already running, the launcher just opens the window.
+2. Controls:
    - Space pauses; keys 1–6 set the speed.
    - V is spectator mode; H hides the interface; P shows the frame rate.
-   - The gear holds settings and sound.
-4. To stop, run `stop-sentient.cmd`. The town saves first.
+   - The gear holds settings, sound (off by default) and the version.
+3. To stop, run `stop-sentient.cmd`. The town saves first. Do this before shutting the laptop down; otherwise up to about 5 minutes since the last autosave can be lost.
+4. `create-shortcut.ps1` adds a desktop shortcut if you want one.
 
-**Left running:** v0.9.5 on `http://127.0.0.1:7878`, Eldercombe at 4×, Observer mode, started over SSH, so there is no console window.
+## K. Still unverified
+- On-screen frame rate on the physical display (press P), including at dusk and in spectator mode.
+- The launcher's Edge app window (`--disable-gpu`). Only headless Edge was exercised over SSH.
+- The ambient sound on real speakers.
+- The optional language model against a real model.
+- Windows 10. Only Windows 11 was tested.
 
-## J. Still needs your check on the desktop
-1. **On-screen frame rate.** Press P in the town view, and also check during dusk and in spectator mode.
-2. **Spectator mode fullscreen** in the launcher's Edge app window.
-3. **Sound.** Turn it on in Settings and check that the levels are pleasant and conservative.
-4. **The launcher's Edge `--disable-gpu` window** in general. Only headless Edge was exercised over SSH.
+## L. Maintenance mode
+Active feature development has stopped. Future work is recorded, not planned, in [ROADMAP.md](ROADMAP.md). Changes should come from reproducible bugs, security issues or explicit requests, each small, tested and recorded in the changelog.
 
-## K. Decisions made autonomously
-- **New systems are additive and use serde defaults,** so v0.9.0 saves load. Values and families are derived deterministically on migration rather than randomised.
-- **Pensions are paid before rent.** This was the root cause of retiree evictions.
-- **Rumours have a true or false outcome checked against later events,** so the UI can label them honestly.
-- **Sound is synthesised with Web Audio, off by default, with no audio files.**
-- **The spectator camera only chooses shots from live data:** events, occupancy, construction and travel.
-- **The renderer uses two cross-faded cache layers.** This was chosen after measuring 200 ms redraws at dusk on the laptop.
-- **The simulation's 18–27% slowdown was accepted** in exchange for the new systems, leaving a 4.7× margin at 1,000 residents.
-- **The hardship ambition was rebalanced** after the 40-year run showed it mostly failing.
-- **The minimum Rust version is declared as 1.87,** which is what the code actually needs.
-- **No desktop shortcut was created.** The script is provided, because creating files outside `C:\SENTIENT` is your call.
-- **Screenshots with weather interventions were taken on a copy of Millhaven,** never on your live towns.
-
-## L. v1.0 acceptance checklist
-- [x] All automated suites pass on Mac and Windows (62 Rust, 6 web, 23 e2e).
-- [x] Existing worlds preserved and migrated; backup verified.
-- [x] 40-year run with 0 violations, and a 1,000-resident benchmark.
-- [x] Independent security review; findings fixed.
-- [x] Offline, CPU-only, 127.0.0.1, LLM disabled with zero tokens.
-- [ ] Desktop frame rate acceptable (P), including at dusk and in spectator mode.
-- [ ] Spectator mode and the launcher window look right on the real screen.
-- [ ] Sound acceptable when enabled.
-- [ ] An evening of watching without anything that breaks the illusion.
-- [ ] Then tag v1.0.
+## M. Decisions made autonomously for 1.0.0
+- **Fixed the data-folder rewind properly** with an OS file lock (Rust 1.89's `File::try_lock`), rather than only documenting it. The minimum Rust version rose from 1.87 to 1.89.
+- **Fixed three simulation defects found while preparing the README:** toddler meetups, same-morning double hiring, and owners downsizing. This changes how a given seed develops. Old saves still load and continue.
+- **Took every screenshot from a fresh, reproducible world** (`sentient new --world millhaven --seed 5505 --population 90 --days 224`) on the final build in Edge on Windows. Weather and seasons were reached naturally; the banner is the only edited image, and is labelled as such. Mac and Windows produced the same life story for the example resident.
+- **The release executable is built by GitHub Actions**, not on the laptop, so no local paths or account names are compiled into it. It was tested on the laptop before publishing.
+- **Third-party notices are generated from the actual dependency graph**, including the full OFL text for the two embedded fonts.
+- **Repository description and topics were set; visibility was left unchanged** (public).

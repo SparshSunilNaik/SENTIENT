@@ -273,15 +273,22 @@ Measured on the Windows test laptop (Intel Core i7-13700HX, 16 GB RAM, Windows 1
 
 **Simulation throughput** (`sentient bench`; a tick is one virtual minute; at the fastest setting, 1,200×, the town needs 1,200 ticks per second):
 
-| Residents | Ticks per second | Virtual days per real minute | Worst tick | Save / load | Peak RAM |
+| Residents | Ticks per second | Virtual days per real minute | Slowest tick | Save / load | Peak memory |
 |---|---|---|---|---|---|
-PERF_SIM_ROWS
+| 50 | 267,514 | 11,146 | 0.2 ms | 10 / 4 ms | 11 MB |
+| 100 | 122,543 | 5,106 | 0.3 ms | 20 / 7 ms | 16 MB |
+| 250 | 35,567 | 1,482 | 1.1 ms | 50 / 18 ms | 26 MB |
+| 500 | 16,107 | 671 | 2.9 ms | 99 / 35 ms | 44 MB |
+| 1,000 | 5,733 | 239 | 8.9 ms | 212 / 73 ms | 83 MB |
 
 **Rendering** (CPU time per frame in the renderer, headless Edge on the same laptop, 1600×900, whole-town view; this is draw cost, not the frame rate you see):
 
 | Residents | Mean | 95th percentile |
 |---|---|---|
-PERF_RENDER_ROWS
+| 50 | 0.6 ms | 2.0 ms |
+| 250 | 1.6 ms | 3.6 ms |
+| 500 | 1.5 ms | 4.3 ms |
+| 1,000 (252 on screen) | 5.3 ms | 11.5 ms |
 
 The renderer caps itself at 30 frames per second and draws nothing while the town is paused and the view is still. A full redraw of the cached city costs 100–200 ms on this laptop's CPU canvas. It happens after a zoom settles, when you pan far, and at most every 2.5 seconds as windows light up, so you may notice a brief hitch after zooming.
 
@@ -358,7 +365,14 @@ All results are for the v1.0.0 release commit.
 
 | Check | Result |
 |---|---|
-TEST_ROWS
+| Rust tests (`cargo test --release`): 17 core, 20 simulation, 15 society and generations, 17 server | 69 passed on macOS and on Windows |
+| Web unit tests (Vitest) | 6 passed on macOS and on Windows |
+| Browser checks (`web/e2e/run.mjs`): rendering, controls, every view, export and import, branching, offline | 27 passed in Chrome on macOS and in Edge on Windows |
+| Formatting and lint (`cargo fmt`, `clippy -D warnings`, ESLint, TypeScript) | Clean |
+| Real worlds from v0.9.0 and v0.9.5, copied and opened with v1.0.0 | Integrity ok, 0 invariant violations; Eldercombe ran on and passed all browser checks |
+| Restart | The same tick, clock and population after a graceful shutdown and restart |
+| Accelerated run: 300 residents, 6 virtual years, saved to disk daily | 0 invariant violations (249 s on the laptop) |
+| Long run: 100 residents, 40 virtual years | 0 invariant violations |
 
 - **CI** (GitHub Actions) runs formatting, clippy with warnings as errors, all Rust tests and a headless smoke run on Ubuntu and Windows. It also runs the web type-check, lint, unit tests and build, and builds the Windows binary with the interface embedded.
 - **Determinism.** Tests assert identical state hashes for the same seed and inputs, and that a restored snapshot continues identically. Two runs on one machine are byte-identical. Millhaven generated on the Mac and on the Windows laptop produced the same events, residents and life stories. Across processor architectures a handful of floating-point values can differ in their last digit, so very long runs on different platforms may eventually diverge.
