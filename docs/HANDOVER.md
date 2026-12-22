@@ -5,7 +5,9 @@
 |---|---|
 | Version | **1.0.0**, the first stable release. SENTIENT is now in maintenance mode |
 | Repository | https://github.com/SparshSunilNaik/SENTIENT (public; visibility unchanged) |
-| Tag and release | `v1.0.0` → https://github.com/SparshSunilNaik/SENTIENT/releases/tag/v1.0.0, with the portable Windows archive and its SHA-256 |
+| Release commit | `6a9772ad1fd4e2b422b9da37828a086b67634c8b`. CI passed every job on it. Local and remote `v1.0.0` both resolve to it |
+| Tag and release | `v1.0.0` → https://github.com/SparshSunilNaik/SENTIENT/releases/tag/v1.0.0 |
+| Release assets | `SENTIENT-1.0.0-windows-x64.zip` (SHA-256 `e291d7949114744a9c6678013212dca05110044f13d31dbccecff216fa58fe78`) and its `.sha256` file. The archive's `sentient.exe` (SHA-256 `e2f7b5d753334097305367b36dac45cedc0c80826098f6723f36c015dcc02b1a`) was built by CI from the release commit, scanned for private strings, and tested from the extracted archive on the laptop: 27 of 27 browser checks passed and it stopped cleanly. The asset was downloaded back from GitHub and its checksum verified |
 | Branch | `main`. Earlier tags `v0.9.0` and `v0.9.5` are preserved; history was never rewritten |
 | CI | GitHub Actions: Rust on Ubuntu and Windows (fmt, clippy `-D warnings`, tests, headless smoke run), web checks, Windows package |
 
@@ -139,7 +141,13 @@ Compared with v0.9.0, the simulation is about 20% slower, the cost of the 0.9.5 
 
 No live world was used for testing, screenshots or benchmarks.
 
-## J. Starting SENTIENT on Windows
+## J. Windows runtime at handover
+- `C:\SENTIENT\app\sentient.exe` is the published release executable (SHA-256 `e2f7b5d7…`). The launchers in `C:\SENTIENT` are identical to the archive's.
+- SENTIENT v1.0.0 is running in the background, started over SSH as before, so there is no console window. It serves **Eldercombe** on `http://127.0.0.1:7878` (listening on 127.0.0.1 only), at 4× in Observer mode. The language model is off, with 0 tokens used. Memory use is about 15 MB.
+- Before it started, all three worlds were checked read-only with the release executable: Eldercombe day 62, 92 residents; Ashhaven day 1, 60; Millhaven day 225, 139. Integrity ok and 0 violations for each.
+- Nothing was set to start with Windows.
+
+## K. Starting SENTIENT on Windows
 1. Double-click `C:\SENTIENT\run-sentient.cmd`. If SENTIENT is already running, the launcher just opens the window.
 2. Controls:
    - Space pauses; keys 1–6 set the speed.
@@ -148,17 +156,17 @@ No live world was used for testing, screenshots or benchmarks.
 3. To stop, run `stop-sentient.cmd`. The town saves first. Do this before shutting the laptop down; otherwise up to about 5 minutes since the last autosave can be lost.
 4. `create-shortcut.ps1` adds a desktop shortcut if you want one.
 
-## K. Still unverified
+## L. Still unverified
 - On-screen frame rate on the physical display (press P), including at dusk and in spectator mode.
 - The launcher's Edge app window (`--disable-gpu`). Only headless Edge was exercised over SSH.
 - The ambient sound on real speakers.
 - The optional language model against a real model.
 - Windows 10. Only Windows 11 was tested.
 
-## L. Maintenance mode
+## M. Maintenance mode
 Active feature development has stopped. Future work is recorded, not planned, in [ROADMAP.md](ROADMAP.md). Changes should come from reproducible bugs, security issues or explicit requests, each small, tested and recorded in the changelog.
 
-## M. Decisions made autonomously for 1.0.0
+## N. Decisions made autonomously for 1.0.0
 - **Fixed the data-folder rewind properly** with an OS file lock (Rust 1.89's `File::try_lock`), rather than only documenting it. The minimum Rust version rose from 1.87 to 1.89.
 - **Fixed three simulation defects found while preparing the README:** toddler meetups, same-morning double hiring, and owners downsizing. This changes how a given seed develops. Old saves still load and continue.
 - **Took every screenshot from a fresh, reproducible world** (`sentient new --world millhaven --seed 5505 --population 90 --days 224`) on the final build in Edge on Windows. Weather and seasons were reached naturally; the banner is the only edited image, and is labelled as such. Mac and Windows produced the same life story for the example resident.

@@ -38,5 +38,11 @@ Persistent record so work can resume after interruption. Newest entries at the b
 - Render regression found at dusk (200 ms redraws) and fixed with cross-faded day/night cache layers.
 - Windows: 62 Rust + 6 web + 23 e2e (Edge) pass; benchmarks at 50-1000; owner worlds migrated; Millhaven (`heritage`) added; v0.9.5 running on 127.0.0.1:7878 with Eldercombe.
 
+## v1.0.0 (release and maintenance mode)
+- Owner accepted v0.9.5 hands-on and approved 1.0. Pre-release backup: C:\SENTIENT\backups\v0.9.5-pre-v1.0.0-20261222-1856 (byte for byte, SHA256SUMS).
+- Final independent audit: data-folder rewind by concurrent check/export/second server (fixed with a lock and read-only opening), plus smaller security and robustness fixes. Testing found and fixed toddler meetups, same-morning double hiring and life-story text issues.
+- README redesigned with 23 screenshots, a banner and an animated preview from a reproducible world (seed 5505) on the final build in Edge on Windows.
+- Release commit 6a9772a, tag v1.0.0, GitHub Release with the CI-built Windows archive (tested). Windows runtime runs the release executable with Eldercombe.
+
 ## Status
-v0.9.5 release candidate complete; see docs/HANDOVER.md. Next action: owner acceptance on the desktop, then tag v1.0.
+v1.0.0 released; maintenance mode. See docs/HANDOVER.md.
