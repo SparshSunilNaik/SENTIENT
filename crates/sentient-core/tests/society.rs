@@ -427,3 +427,21 @@ fn young_children_never_arrange_meetups() {
     assert_eq!(stood_up_kids, 0);
     assert!(w.citizens.iter().any(|c| c.born_day.is_some()), "the run should include children born in town");
 }
+
+#[test]
+fn nobody_is_hired_twice_in_one_morning() {
+    // A job taken in the morning hiring round is not lost to another employer the same day,
+    // so "left X for a new position" always refers to a job actually held.
+    let mut w = new_world(5505, WorldConfig { population: 90, ..Default::default() });
+    let mut hires: std::collections::BTreeMap<(u32, u64), u32> = std::collections::BTreeMap::new();
+    for _ in 0..(DAYS_PER_YEAR * 2) {
+        w.run_days(1);
+        for e in w.drain_outbox() {
+            if e.kind == EventKind::Hired {
+                *hires.entry((e.actors[0], e.tick / TICKS_PER_DAY)).or_default() += 1;
+            }
+        }
+    }
+    let doubles: Vec<_> = hires.iter().filter(|(_, &n)| n > 1).collect();
+    assert!(doubles.is_empty(), "hired more than once on the same day: {doubles:?}");
+}

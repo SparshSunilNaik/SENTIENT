@@ -190,6 +190,7 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
     }
     // A falling-out is recorded once from each side, often a day apart: tell it once.
     let mut last_rivalry: std::collections::BTreeMap<(CitizenId, CitizenId), u64> = std::collections::BTreeMap::new();
+    let mut last_peace: std::collections::BTreeMap<(CitizenId, CitizenId), u64> = std::collections::BTreeMap::new();
     for e in events.iter().filter(|e| matches!(e.kind, EventKind::Rivalry | EventKind::Reconciled | EventKind::ClubFounded)) {
         let day = e.tick / TICKS_PER_DAY;
         if e.kind == EventKind::Rivalry {
@@ -204,7 +205,13 @@ pub fn life_story(w: &World, cid: CitizenId, events: &[Event]) -> Value {
         }
         if e.kind == EventKind::Reconciled {
             if let (Some(&a), Some(&b)) = (e.actors.first(), e.actors.get(1)) {
-                last_rivalry.remove(&(a.min(b), a.max(b)));
+                let pair = (a.min(b), a.max(b));
+                // Both may reach out on the same day; one reconciliation per falling-out.
+                if last_rivalry.remove(&pair).is_none() && last_peace.get(&pair).is_some_and(|&d| day.saturating_sub(d) <= 14) {
+                    ch.events.push(e.id);
+                    continue;
+                }
+                last_peace.insert(pair, day);
             }
         }
         ch.paras.push(format!("{}: {}", day_label(day), e.text));

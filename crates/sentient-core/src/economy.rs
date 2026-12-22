@@ -651,9 +651,13 @@ pub fn close_business(w: &mut World, bid: BusinessId, reason: &str) {
         Some(bid),
         Some(cash),
         format!(
-            "{name} closed its doors after {} days ({reason}). {} staff lost their jobs.",
+            "{name} closed its doors after {} days ({reason}).{}",
             day.saturating_sub(founded),
-            staff.iter().filter(|c| Some(**c) != owner).count()
+            match staff.iter().filter(|c| Some(**c) != owner).count() {
+                0 => String::new(),
+                1 => " One member of staff lost their job.".to_string(),
+                n => format!(" {n} staff lost their jobs."),
+            }
         ),
     );
     for &c in &staff {
@@ -679,6 +683,7 @@ pub fn close_business(w: &mut World, bid: BusinessId, reason: &str) {
 
 /// Businesses pick from their applicants each morning.
 pub fn hiring_round(w: &mut World) {
+    let today = w.tick / TICKS_PER_DAY;
     for bi in 0..w.businesses.len() {
         let bid = bi as u32;
         loop {
@@ -692,7 +697,12 @@ pub fn hiring_round(w: &mut World) {
                 .copied()
                 .filter(|&c| {
                     let c = &w.citizens[c as usize];
-                    c.active() && !c.retired && c.age >= 18 && c.job.as_ref().map(|j| j.business != bid).unwrap_or(true)
+                    // Someone hired earlier this morning (by another business in this same round)
+                    // is not poached minutes later.
+                    c.active()
+                        && !c.retired
+                        && c.age >= 18
+                        && c.job.as_ref().map(|j| j.business != bid && j.hired_day < today).unwrap_or(true)
                 })
                 .collect();
             if apps.is_empty() {
