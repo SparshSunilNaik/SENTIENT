@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { get } from '../api';
 import { LAYERS, sound, type SoundSettings } from '../audio';
 
 function loadSpec() {
@@ -12,6 +13,12 @@ function loadSpec() {
 export default function Settings({ onClose, onGuide }: { onClose: () => void; onGuide: () => void }) {
   const [s, setS] = useState<SoundSettings>(sound.current);
   const [spec, setSpec] = useState<{ captions: boolean }>(loadSpec());
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    get<{ version: string }>('/api/health')
+      .then((h) => setVersion(h.version))
+      .catch(() => {});
+  }, []);
   const update = (n: SoundSettings) => {
     setS(n);
     sound.apply(n);
@@ -62,6 +69,9 @@ export default function Settings({ onClose, onGuide }: { onClose: () => void; on
       <button className="btn" style={{ marginTop: 12 }} onClick={onGuide}>
         Show the welcome guide
       </button>
+      <p className="faint" style={{ fontSize: 12, marginBottom: 0 }}>
+        SENTIENT {version || '…'}. Runs entirely on this computer.
+      </p>
     </div>
   );
 }

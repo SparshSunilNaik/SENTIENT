@@ -10,6 +10,12 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.addInitScript(() => localStorage.setItem('sentient.guide', 'seen'));
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
+// Offline guarantee: record any request that would leave this computer.
+const external = [];
+const local = (u) => /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//.test(u) || /^(data|blob|about):/.test(u);
+page.on('request', (r) => {
+  if (!local(r.url())) external.push(r.url());
+});
 let failures = 0;
 let passed = 0;
 async function check(name, fn) {
@@ -150,16 +156,37 @@ await check('unknown resident shows a clear error', async () => {
 });
 await check('society graph is interactive', async () => {
   await page.goto(base + '/#/society');
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(3500);
+  // Find drawn people (filled dots) from the canvas pixels instead of guessing where they are.
+  const dots = await page.evaluate(() => {
+    const c = document.querySelector('.graph-wrap canvas');
+    const g = c.getContext('2d');
+    const { width: W, height: H } = c;
+    const px = g.getImageData(0, 0, W, H).data;
+    const bright = (x, y) => {
+      const i = (y * W + x) * 4;
+      return px[i] + px[i + 1] + px[i + 2] > 330;
+    };
+    const k = Math.max(2, Math.round(W / c.clientWidth) * 2);
+    const out = [];
+    for (let y = k; y < H - k && out.length < 40; y += 6) {
+      for (let x = k; x < W - k && out.length < 40; x += 6) {
+        if (bright(x, y) && bright(x - k, y) && bright(x + k, y) && bright(x, y - k) && bright(x, y + k)) out.push([x / (W / c.clientWidth), y / (H / c.clientHeight)]);
+      }
+    }
+    return out;
+  });
+  assert(dots.length > 0, 'no people drawn in the graph');
   const box = await page.locator('.graph-wrap canvas').boundingBox();
   let opened = false;
-  for (let dx = -60; dx <= 60 && !opened; dx += 12) {
-    for (let dy = -60; dy <= 60 && !opened; dy += 12) {
-      await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
-      opened = (await page.locator('.graph-card').count()) > 0;
+  for (const [x, y] of dots) {
+    await page.mouse.click(box.x + x, box.y + y);
+    if ((await page.locator('.graph-card').count()) > 0) {
+      opened = true;
+      break;
     }
   }
-  assert(opened, 'clicking around the centre never selected a person');
+  assert(opened, `clicking ${dots.length} drawn people never selected one`);
 });
 await check('society shows clubs, rumours and the talk of the town', async () => {
   await page.waitForSelector('h2:has-text("Clubs")', { timeout: 10000 });
@@ -205,6 +232,16 @@ await check('the welcome guide appears on first run, once', async () => {
   await fresh.waitForTimeout(800);
   assert((await fresh.locator('.guide').count()) === 0, 'guide shown again');
   await fresh.close();
+});
+await check('the app makes no requests outside this computer', async () => {
+  assert(external.length === 0, `external requests: ${external.slice(0, 3).join(', ')}`);
+});
+await check('settings show the running version', async () => {
+  await page.goto(base + '/#/world');
+  await page.click('button.gear');
+  const health = await api('/api/health');
+  await page.waitForSelector(`.popover p:has-text("SENTIENT ${health.version}")`, { timeout: 5000 });
+  await page.click('.popover button[aria-label="Close settings"]');
 });
 await check('no uncaught page errors', async () => {
   assert(errors.length === 0, errors.join(' | '));
