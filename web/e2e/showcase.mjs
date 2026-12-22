@@ -1,6 +1,6 @@
 // Capture the README showcase from a real, running SENTIENT server.
 // Usage: node e2e/showcase.mjs <baseUrl> <outDir> [chrome|msedge] [--only=section,section]
-// Sections: data, citizen, society, pages, school, evening, night, rain, seasons, snow, spectator, construction
+// Sections: data, citizen, society, pages, school, evening, night, rain, seasons, snow, spectator, banner, construction
 //
 // Use an isolated world (never your own towns): the script changes speed, runs time forward
 // and creates a "Growing Settlement" scenario world for the building-site shot. It never
@@ -252,6 +252,24 @@ for (let i = 0; i < 40; i++) {
 }
 await page.keyboard.press('Escape');
 await control({ action: 'pause' });
+}
+
+// ---- Banner source: the whole town through the evening with the interface hidden (H).
+if (want('banner')) {
+  for (const [name, h0, h1] of [['banner-dusk', 18.6, 19.1], ['banner-evening', 19.6, 20.1], ['banner-night', 21.5, 22.2]]) {
+    for (let i = 0; i < 10; i++) {
+      await runUntil((f) => hour(f) >= h0 - 1 && hour(f) < h0 - 0.5, 4, 40000);
+      if (clearSky(await frame())) break;
+      await runUntil((f) => hour(f) >= 3 && hour(f) < 6, 5, 40000);
+    }
+    await runUntil((f) => hour(f) >= h0 && hour(f) < h1, 2, 40000);
+    await world();
+    await page.evaluate(() => window.__renderer.home());
+    await page.keyboard.press('h');
+    await page.waitForSelector('.app.cinematic', { timeout: 5000 });
+    await shot(name, 3500);
+    await page.keyboard.press('h');
+  }
 }
 
 // ---- A building site, in a Growing Settlement scenario world.

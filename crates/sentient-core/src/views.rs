@@ -564,10 +564,13 @@ pub fn community(w: &World) -> Value {
             "founded": c.founded_day, "meetings": c.meetings, "lastAttendance": c.last_attendance, "founder": person(w, c.founder),
         }))
         .collect();
+    // A rumour can resurface after being settled; list each one once, most recent first.
+    let mut seen = std::collections::BTreeSet::new();
     let rumours: Vec<Value> = w
         .rumours
         .iter()
         .rev()
+        .filter(|r| seen.insert(r.key))
         .take(40)
         .map(|r| {
             let heard = w.spread_log.iter().filter(|s| s.key == r.key).count();
